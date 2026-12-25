@@ -1,0 +1,538 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Werabe Hospital Wayfinder</title>
+<style>
+:root{--bg:#fff;--card:#fff;--ink:#000;--line:#000;--teal:#ff7a00;--route:#ff7a00;--bad:#c4001a;color-scheme:light}
+@media (prefers-color-scheme:dark){:root{--bg:#000;--card:#111;--ink:#fff;--line:#fff;color-scheme:dark}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,sans-serif}
+main{max-width:640px;margin:auto;padding:14px}
+h1{font-size:1.35rem;margin:4px 0 12px}
+.row{display:flex;gap:8px;margin-bottom:8px;flex-wrap:wrap}
+input,select,button{font:inherit;padding:11px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--ink)}
+input,select{flex:1;min-width:120px}
+button{cursor:pointer}
+button.main{background:var(--teal);border-color:var(--teal);color:#000;font-weight:600}
+canvas{width:100%;height:440px;background:var(--card);border:1px solid var(--line);border-radius:10px;touch-action:none}
+#msg{padding:12px;border-left:5px solid var(--teal);background:var(--card);margin:8px 0;font-weight:600}
+#msg.bad{border-color:var(--bad);color:var(--bad)}
+small{display:block;opacity:.75}
+#gate,#ar{position:fixed;inset:0;z-index:5}
+#gate[hidden],#ar[hidden]{display:none}
+#gate{background:var(--bg);display:flex;align-items:center;justify-content:center;text-align:center;padding:30px;font-weight:600;z-index:9}
+#ar{background:#000;color:#fff}
+#video{width:100%;height:100%;object-fit:cover}
+#arrow{position:absolute;left:50%;top:40%;width:200px;margin-left:-100px}
+#artext{position:absolute;top:0;left:0;right:0;padding:18px;background:rgba(0,0,0,.7);font-size:1.4rem;font-weight:700;text-align:center}
+#arbar{position:absolute;bottom:0;left:0;right:0;padding:12px}
+</style>
+</head>
+<body>
+<div id="gate" hidden><p id="why">Checking that you are at the hospital...</p></div>
+<div id="ar" hidden>
+  <video id="video" autoplay playsinline muted></video>
+  <div id="artext"></div>
+  <svg id="arrow" viewBox="0 0 100 100" aria-hidden="true"><path d="M50 4 L92 52 H66 V96 H34 V52 H8 Z" fill="#ff7a00" stroke="#fff" stroke-width="3"/></svg>
+  <div class="row" id="arbar">
+    <button id="align">I am facing the path</button>
+    <button class="main" id="next">I reached it</button>
+    <button id="close">Close</button>
+  </div>
+</div>
+<main>
+<h1>Werabe Hospital Wayfinder</h1>
+<div class="row">
+  <input id="room" inputmode="numeric" placeholder="Room number, e.g. 63">
+  <button class="main" id="go">Show route</button>
+  <button id="camera">Camera guide</button>
+</div>
+<div class="row">
+  <select id="start"></select>
+  <button id="gps">Use my location</button>
+</div>
+<div id="msg" aria-live="polite">Enter a room number to begin.</div>
+<small id="note"></small>
+<canvas id="map"></canvas>
+<div class="row" style="margin-top:8px">
+  <button id="walk">Walk one step</button>
+  <button id="sensor">Count my steps</button>
+  <button id="voice">Voice: on</button>
+  <button id="inside">See inside</button>
+  <button id="zoom">Zoom in / out</button>
+</div>
+<small>Sample layout, not the real hospital. One finger rotates, two fingers zoom and move. Tap the map to test a wrong turn.</small>
+</main>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+// ===== Replace this part when you have the real floor plan =====
+// Layout estimated from aerial photo: [x, y, width, depth, corridor y]. Rooms are made up.
+const NODES = {}, EDGES = [], ROOMS = {};
+const BLOCKS = [
+  [70,115,38,25], [128,115,38,25], [38,110,30,28,102], [168,112,26,26,102],
+  [52,72,54,16], [130,72,22,20], [22,80,22,16,98], [-5,50,26,18],
+  [40,5,66,22], [130,5,66,22], [-2,-6,30,20,-12]
+].map(([x,y,w,d,via], i) => ({x,y,w,d,via, name:"Block " + (i+1)}));
+BLOCKS.forEach((k,i) => {
+  const cx = k.x+k.w/2, cy = k.y+k.d/2, via = k.via ?? cy;
+  NODES["s"+i] = {x:118, y:via, f:0};
+  let from = "s"+i;
+  if (via !== cy) { NODES["t"+i] = {x:cx, y:via, f:0}; EDGES.push([from,"t"+i]); from = "t"+i; }
+  for (const f of [0,1]) {
+    NODES["c"+f+"_"+i] = {x:cx, y:cy, f};
+    [[.2,.2],[.8,.2],[.2,.8],[.8,.8]].forEach(([a,b],n) =>
+      ROOMS[i*8 + f*4 + n + 1] = [k.x+k.w*a, k.y+k.d*b, f, "c"+f+"_"+i]);
+  }
+  EDGES.push([from,"c0_"+i], ["c0_"+i,"c1_"+i]);
+});
+NODES.main = {x:118, y:170, f:0};
+NODES.side = {x:215, y:102, f:0};
+const spine = Object.keys(NODES).filter(k => NODES[k].x === 118).sort((a,b) => NODES[a].y - NODES[b].y);
+spine.slice(1).forEach((k,i) => EDGES.push([spine[i], k]));
+EDGES.push(["side","s3"]);
+// Real GPS coordinates go here, e.g. {lat:7.85, lng:38.19}
+const ENTRANCES = { main:{name:"Main entrance", am:"ዋናው በር", gps:null}, side:{name:"Emergency entrance", am:"የድንገተኛ በር", gps:null} };
+const METERS = 1;
+// =============================================
+
+const $ = id => document.getElementById(id);
+for (const [n,r] of Object.entries(ROOMS)) {
+  NODES["r"+n] = {x:r[0], y:r[1], f:r[2]};
+  EDGES.push([r[3], "r"+n]);
+}
+for (const [k,v] of Object.entries(ENTRANCES)) $("start").add(new Option("Start at: "+v.name, k));
+
+let path = [], target = null, pos = null, wrong = null, voice = true;
+
+const dist = (p,q) => Math.hypot(p.x-q.x, p.y-q.y) + Math.abs(p.f-q.f)*15;
+
+function shortest(from, to) {
+  const d = {[from]:0}, prev = {}, left = new Set(Object.keys(NODES));
+  while (left.size) {
+    let u = null;
+    for (const k of left) if (k in d && (u === null || d[k] < d[u])) u = k;
+    if (u === null || u === to) break;
+    left.delete(u);
+    for (const [a,b] of EDGES) {
+      const v = a === u ? b : b === u ? a : null;
+      if (!v) continue;
+      const n = d[u] + dist(NODES[u], NODES[v]);
+      if (!(v in d) || n < d[v]) { d[v] = n; prev[v] = u; }
+    }
+  }
+  const out = [to];
+  while (prev[out[0]]) out.unshift(prev[out[0]]);
+  return out;
+}
+
+// your recorded Amharic clips, loaded from the audio folder
+const CLIPS = {}, player = new Audio();
+const CLIP_WORDS = {wrong:"ተሳስተዋል", onroute:"በትክክለኛው", notfound:"አልተገኘም", arrived:"ደርሰዋል", up:"ይውጡ", down:"ይውረዱ", right:"ቀኝ", left:"ግራ", straight:"ቀጥ"};
+for (const key of Object.keys(CLIP_WORDS)) (async () => {
+  for (const ext of ["webm","m4a","mp3"]) {
+    try {
+      const res = await fetch("audio/" + key + "." + ext);
+      if (res.ok) { CLIPS[key] = URL.createObjectURL(await res.blob()); return; }
+    } catch (e) {}
+  }
+})();
+
+function say(text, en, bad) {
+  $("msg").textContent = (bad ? "✕ " : "") + en;
+  $("msg").className = bad ? "bad" : "";
+  player.pause();
+  const key = Object.keys(CLIP_WORDS).find(k => text.includes(CLIP_WORDS[k]));
+  if (voice && CLIPS[key]) {
+    if (window.speechSynthesis) speechSynthesis.cancel();
+    player.src = CLIPS[key];
+    player.play().catch(() => {});
+  } else if (voice && window.speechSynthesis) {
+    speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance(text);
+    u.lang = "am-ET";
+    const all = speechSynthesis.getVoices();
+    const am = all.find(v => v.lang.toLowerCase().startsWith("am"));
+    if (am) u.voice = am;
+    else if (all.length) $("note").textContent = "This phone or browser has no Amharic voice.";
+    speechSynthesis.speak(u);
+  }
+}
+
+function instruction() {
+  const here = pos.i, a = NODES[path[here]], b = NODES[path[here+1]];
+  if (!b) return ["ክፍል " + target + " ደርሰዋል።", "You have arrived at room " + target + "."];
+  if (a.f !== b.f) return ["በደረጃው ወደ ፎቅ " + b.f + (b.f > a.f ? " ይውጡ።" : " ይውረዱ።"), "Take the stairs " + (b.f > a.f ? "up" : "down") + " to floor " + b.f + "."];
+  const meters = Math.round(dist(a,b)*METERS);
+  const p = NODES[path[here-1]];
+  let turn = "ቀጥ ብለው", en = "Walk straight";
+  if (p && p.f === a.f) {
+    const cross = (a.x-p.x)*(b.y-a.y) - (a.y-p.y)*(b.x-a.x);
+    if (cross > 1) { turn = "ወደ ቀኝ ታጥፈው"; en = "Turn right"; }
+    if (cross < -1) { turn = "ወደ ግራ ታጥፈው"; en = "Turn left"; }
+  }
+  return [turn + " " + meters + " ሜትር ይሂዱ።", en + " for " + meters + " meters."];
+}
+
+// drop repeated points and points in the middle of a straight line
+function simplify(keys) {
+  const out = [];
+  for (const k of keys) {
+    const c = NODES[k];
+    let b = NODES[out[out.length-1]];
+    if (b && b.f === c.f && Math.hypot(c.x-b.x, c.y-b.y) < .5) { out[out.length-1] = k; continue; }
+    const a2 = NODES[out[out.length-2]];
+    if (a2 && a2.f === b.f && b.f === c.f) {
+      const cross = (b.x-a2.x)*(c.y-b.y) - (b.y-a2.y)*(c.x-b.x), dot = (b.x-a2.x)*(c.x-b.x) + (b.y-a2.y)*(c.y-b.y);
+      if (Math.abs(cross) < 1 && dot > 0) out.pop();
+    }
+    out.push(k);
+  }
+  return out;
+}
+
+function start() {
+  const n = $("room").value.trim();
+  if (!ROOMS[n]) { say("ክፍሉ አልተገኘም። ቁጥሩን ያረጋግጡ።", "Room not found. Check the number.", true); return; }
+  target = n;
+  path = shortest($("start").value, "r"+n);
+  path = simplify(path);
+  pos = {...NODES[path[0]], i:0};
+  wrong = null;
+  say(...instruction());
+  draw();
+}
+
+// move forward along the route by a number of map units
+function advance(units) {
+  if (!path.length || pos.i >= path.length-1) return;
+  wrong = null;
+  const b = NODES[path[pos.i+1]], left = dist(pos,b);
+  if (left <= units || b.f !== pos.f) {
+    pos = {...b, i:pos.i+1};
+    say(...instruction());
+  } else {
+    pos.x += (b.x-pos.x)*units/left;
+    pos.y += (b.y-pos.y)*units/left;
+  }
+  draw();
+}
+
+/* ----- wrong turn check ----- */
+function offRoute(p) {
+  return path.slice(1).every((k,i) => {
+    const a = NODES[path[i]], b = NODES[k];
+    if (a.f !== p.f || b.f !== p.f) return true;
+    const vx = b.x-a.x, vy = b.y-a.y;
+    const t = Math.max(0, Math.min(1, ((p.x-a.x)*vx + (p.y-a.y)*vy)/(vx*vx+vy*vy)));
+    return Math.hypot(p.x-a.x-t*vx, p.y-a.y-t*vy) > 6;
+  });
+}
+
+/* ----- real 3D view ----- */
+const cv = $("map");
+const renderer = new THREE.WebGLRenderer({canvas:cv, antialias:true, alpha:true});
+const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(45, 1, 1, 2000);
+scene.add(new THREE.HemisphereLight(0xffffff, 0x555555, 1));
+const at = (p, up=1) => new THREE.Vector3(p.x-118, p.f*10+up, p.y-60);
+const mat = (color, opacity=1) => new THREE.MeshLambertMaterial({color, transparent:opacity<1, opacity, depthWrite:opacity===1});
+function box(w,h,d,x,y,z,m) {
+  const o = new THREE.Mesh(new THREE.BoxGeometry(w,h,d), m);
+  o.position.set(x-118, y, z-60); scene.add(o);
+  return o;
+}
+function label(text, x, y, z, size, bg="#000") {
+  const c = document.createElement("canvas"), g = c.getContext("2d");
+  g.font = "600 48px system-ui";
+  c.width = g.measureText(text).width+30; c.height = 70;
+  g.fillStyle = bg; g.fillRect(0,0,c.width,70);
+  g.font = "600 48px system-ui"; g.fillStyle = "#fff"; g.fillText(text,15,52);
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({map:new THREE.CanvasTexture(c), depthTest:false}));
+  s.material.map.minFilter = THREE.LinearFilter;
+  s.scale.set(size*c.width/70, size, 1); s.position.set(x-118, y, z-60); scene.add(s);
+  return s;
+}
+function tex(w,h,paint) {
+  const c = document.createElement("canvas"); c.width = w; c.height = h;
+  paint(c.getContext("2d"));
+  const t = new THREE.CanvasTexture(c); t.minFilter = THREE.LinearFilter;
+  return t;
+}
+const walls = [];  // made see-through by the "See inside" button
+function wall(w,h,d,x,y,z,color,map) {
+  const m = new THREE.MeshLambertMaterial({color: map ? 0xffffff : color, map: map || null});
+  walls.push(m);
+  return box(w,h,d,x,y,z,m);
+}
+// white wall with rows of windows and an orange band per floor
+const facade = (floors, cols, glass="#8c3f52") => tex(512, floors*64, g => {
+  for (let f = 0; f < floors; f++) {
+    g.fillStyle = "#f4f1ea"; g.fillRect(0,f*64,512,64);
+    g.fillStyle = "#e8894f"; g.fillRect(0,f*64+46,512,18);
+    for (let i = 0; i < cols; i++) {
+      const x = i*512/cols+5, w = 512/cols-10;
+      g.fillStyle = glass; g.fillRect(x,f*64+12,w,28);
+      g.strokeStyle = "#fff"; g.lineWidth = 3; g.strokeRect(x,f*64+12,w,28);
+      g.fillStyle = "#fff"; g.fillRect(x+w/2-1,f*64+12,2,28);
+    }
+  }
+});
+const floorsOf = [3,3,1,1,1,1,1,1,3,3,1];
+box(340,1,250, 118,-1.5,75, mat(0x4f7a3a));                        // grass
+box(190,.4,28, 118,-.7,178, mat(0x3c3f45));                        // parking
+box(16,.5,50, 108,-.5,176, mat(0xa4553f));                         // brick path
+box(9,.6,170, 118,-.4,88, mat(0x8f4a40));                          // central walkway
+BLOCKS.forEach((k,i) => {
+  const n = floorsOf[i], cx = k.x+k.w/2, cz = k.y+k.d/2;
+  box(k.w,.6,k.d, cx,0,cz, mat(0xff7a00,.5));
+  box(k.w,.6,k.d, cx,10,cz, mat(0xff7a00,.3));
+  wall(k.w, n*9, k.d, cx, n*4.5+.5, cz, 0, facade(n, Math.round(k.w/6), i > 7 ? "#2f5f9e" : "#8c3f52"));
+  wall(k.w+1, 1.2, k.d+1, cx, n*9+1, cz, 0xb9bcc0);
+  if (n === 3) wall(k.w*.6, 8, k.d*.7, cx + (cx < 118 ? 1 : -1)*k.w*.2, 31, cz, 0, facade(1,5));
+  label(k.name, cx, n*9 + (n === 3 ? 15 : 7), cz, 3.5);
+});
+// front tower with the pointed arch windows
+const arches = tex(440,720, g => {
+  g.fillStyle = "#f4f1ea"; g.fillRect(0,0,440,720);
+  g.fillStyle = "#e8894f"; g.fillRect(0,0,16,720); g.fillRect(424,0,16,720);
+  const shape = () => { g.beginPath(); g.moveTo(50,540); g.lineTo(50,280);
+    g.quadraticCurveTo(60,110,220,55); g.quadraticCurveTo(380,110,390,280); g.lineTo(390,540); g.closePath(); };
+  shape(); g.fillStyle = "#2f64b5"; g.fill();
+  g.save(); g.clip(); g.strokeStyle = "#fff"; g.lineWidth = 8;
+  for (let x = 50; x <= 305; x += 85) { g.beginPath(); g.moveTo(x,540); g.lineTo(x,250);
+    g.quadraticCurveTo(x+10,150,x+85,90); g.moveTo(x+85,540); g.lineTo(x+85,250); g.quadraticCurveTo(x+75,150,x,90); g.stroke(); }
+  g.lineWidth = 3; for (let y = 300; y < 540; y += 40) { g.beginPath(); g.moveTo(50,y); g.lineTo(390,y); g.stroke(); }
+  g.restore(); shape(); g.lineWidth = 12; g.strokeStyle = "#fff"; g.stroke();
+  g.fillStyle = "#35506b"; g.fillRect(40,580,360,140);
+  g.strokeStyle = "#fff"; g.lineWidth = 6; for (let x = 40; x <= 400; x += 45) g.strokeRect(x,580,1,140);
+  g.fillRect(30,562,380,18);
+});
+const sign = tex(1024,150, g => {
+  g.fillStyle = "#fff"; g.fillRect(0,0,1024,150);
+  g.fillStyle = "#1d3f8f"; g.textAlign = "center";
+  g.font = "700 50px system-ui"; g.fillText("ወራቤ ኮምፕሬሄንሲቭ ስፔሻላይዝድ ሆስፒታል",512,62,990);
+  g.font = "700 42px system-ui"; g.fillText("WORABE COMPREHENSIVE SPECIALIZED HOSPITAL",512,122,990);
+});
+function panel(map,w,h,x,y,z) {
+  const m = new THREE.MeshBasicMaterial({map}); walls.push(m);
+  const o = new THREE.Mesh(new THREE.PlaneGeometry(w,h), m);
+  o.position.set(x-118,y,z-60); scene.add(o);
+}
+wall(22,42,24, 118,21,129, 0xf4f1ea);
+panel(arches, 22,36, 118,18,141.2);
+panel(sign, 23,3.6, 118,39.5,141.4);
+const roof = new THREE.Mesh(new THREE.ConeGeometry(10,9,4), mat(0xd9b24a));
+roof.position.set(0,42,47); roof.rotation.y = Math.PI/4; scene.add(roof);
+// rear building centre: an arched gate joining the two wings
+wall(7,32,18, 108,16,14, 0xe9e2cf); wall(7,32,18, 128,16,14, 0xe9e2cf);
+wall(27,9,18, 118,31,14, 0xe9e2cf);
+for (const x of [80,156]) wall(14,31,3, x,15.5,28, 0x2f64b5);
+box(9,.8,68, 118,9,66, mat(0xb23b32,.55));                          // red walkway roof
+for (let z = 35; z <= 100; z += 13) for (const x of [114,122]) box(.8,9,.8, x,4.5,z, mat(0x777777));
+for (const [x,z] of [[30,160],[48,162],[66,158],[170,158],[190,162],[205,150],[62,150],[90,150],[146,150],[215,40],[-20,120],[-25,30]]) {
+  const t = new THREE.Mesh(new THREE.ConeGeometry(4,11,8), mat(0x2e5b2a));
+  t.position.set(x-118,5.5,z-60); scene.add(t);
+}
+box(20,6,6, 165,3,180, mat(0x3f9d4a));                              // green bus
+for (const [n,[x,y,f]] of Object.entries(ROOMS)) box(4,2.5,3.5, x, f*10+1.6, y, mat(0x111111));
+
+let routeGroup = new THREE.Group(); scene.add(routeGroup);
+const ball = color => { const o = new THREE.Mesh(new THREE.SphereGeometry(2.4,20,14), new THREE.MeshBasicMaterial({color, depthTest:false})); o.renderOrder = 3; scene.add(o); return o; };
+const me = ball(0x0066ff), bad = ball(0xd00020);
+let tag = null;
+function draw() {
+  scene.remove(routeGroup); routeGroup = new THREE.Group(); scene.add(routeGroup);
+  for (let i = 1; i < path.length; i++) {
+    const a = at(NODES[path[i-1]],2), b = at(NODES[path[i]],2);
+    const seg = new THREE.Mesh(new THREE.CylinderGeometry(1,1,a.distanceTo(b),8), new THREE.MeshBasicMaterial({color:0xff7a00, depthTest:false}));
+    seg.position.copy(a).add(b).multiplyScalar(.5);
+    seg.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0), b.sub(a).normalize());
+    seg.renderOrder = 2; routeGroup.add(seg);
+  }
+  if (tag) { scene.remove(tag); tag = null; }
+  if (target) { const [x,y,f] = ROOMS[target]; tag = label("Room "+target, x, f*10+9, y, 5, "#c85f00"); }
+  me.visible = !!pos; if (pos) me.position.copy(at(pos,3));
+  bad.visible = !!wrong; if (wrong) bad.position.copy(at(wrong,3));
+}
+
+/* ----- hand control: rotate, zoom, move ----- */
+let theta = 0, phi = 1.2, radius = 320;
+const look = new THREE.Vector3(0,12,35), fingers = new Map();
+function frame() {
+  const w = cv.clientWidth, h = cv.clientHeight;
+  renderer.setPixelRatio(devicePixelRatio || 1); renderer.setSize(w,h,false);
+  cam.aspect = w/h; cam.updateProjectionMatrix();
+  cam.position.set(look.x + radius*Math.sin(phi)*Math.sin(theta), look.y + radius*Math.cos(phi), look.z + radius*Math.sin(phi)*Math.cos(theta));
+  cam.lookAt(look); renderer.render(scene,cam);
+  requestAnimationFrame(frame);
+}
+const clamp = (v,a,b) => Math.min(b, Math.max(a,v));
+function move(dx,dy) {
+  const k = radius/600;
+  look.x += (-dx*Math.cos(theta) - dy*Math.sin(theta))*k;
+  look.z += (dx*Math.sin(theta) - dy*Math.cos(theta))*k;
+}
+let moved = false;
+cv.oncontextmenu = e => e.preventDefault();
+cv.onpointerdown = e => {
+  if (!fingers.size) moved = false;
+  fingers.set(e.pointerId, {x:e.clientX, y:e.clientY, sx:e.clientX, sy:e.clientY});
+  cv.setPointerCapture(e.pointerId);
+};
+cv.onpointermove = e => {
+  const p = fingers.get(e.pointerId);
+  if (!p) return;
+  const dx = e.clientX-p.x, dy = e.clientY-p.y;
+  const other = [...fingers].find(([id]) => id !== e.pointerId);
+  if (Math.hypot(e.clientX-p.sx, e.clientY-p.sy) > 8 || other) moved = true;
+  if (other) {   // two fingers: pinch to zoom, drag to move
+    const o = other[1];
+    radius = clamp(radius*Math.hypot(p.x-o.x,p.y-o.y)/(Math.hypot(e.clientX-o.x,e.clientY-o.y)||1), 40, 600);
+    move(dx/2, dy/2);
+  } else if (e.buttons === 2) move(dx,dy);
+  else if (moved) { theta -= dx*.008; phi = clamp(phi - dy*.008, .05, 1.5); }
+  p.x = e.clientX; p.y = e.clientY;
+};
+cv.onpointerup = e => {
+  if (!moved && fingers.size === 1 && pos) {   // tap: test a wrong turn
+    const r = cv.getBoundingClientRect(), ray = new THREE.Raycaster();
+    ray.setFromCamera({x:(e.clientX-r.left)/r.width*2-1, y:-(e.clientY-r.top)/r.height*2+1}, cam);
+    const hit = ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0,1,0), -(pos.f*10+1)), new THREE.Vector3());
+    if (hit) {
+      const p = {x:hit.x+118, y:hit.z+60, f:pos.f};
+      if (offRoute(p)) { wrong = p; say("ተሳስተዋል። ወደ ብርቱካናማው መስመር ይመለሱ።", "Wrong way. Go back to the orange line.", true); }
+      else { wrong = null; say("በትክክለኛው መንገድ ላይ ነዎት።", "You are on the route."); }
+      draw();
+    }
+  }
+  fingers.delete(e.pointerId);
+};
+cv.onpointercancel = e => fingers.delete(e.pointerId);
+cv.onwheel = e => { e.preventDefault(); radius = clamp(radius*(e.deltaY > 0 ? 1.1 : .9), 40, 600); };
+
+/* ----- controls ----- */
+$("go").onclick = start;
+let seeThrough = false;
+$("inside").onclick = () => {
+  seeThrough = !seeThrough;
+  for (const m of walls) { m.transparent = seeThrough; m.opacity = seeThrough ? .15 : 1; m.depthWrite = !seeThrough; m.needsUpdate = true; }
+  $("inside").textContent = seeThrough ? "Solid buildings" : "See inside";
+};
+$("zoom").onclick = () => {
+  const close = radius > 150 && pos;
+  radius = close ? 90 : 320;
+  look.copy(close ? at(pos) : new THREE.Vector3(0,12,35));
+};
+$("room").onkeydown = e => { if (e.key === "Enter") start(); };
+$("walk").onclick = () => advance(8);
+$("voice").onclick = () => { voice = !voice; $("voice").textContent = "Voice: " + (voice ? "on" : "off"); };
+
+$("gps").onclick = () => {
+  if (!navigator.geolocation) return say("ሎኬሽን አይገኝም። የገቡበትን በር ይምረጡ።", "Location is not available. Choose your entrance.", true);
+  navigator.geolocation.getCurrentPosition(({coords}) => {
+    const known = Object.entries(ENTRANCES).filter(([,v]) => v.gps);
+    if (!known.length) return say("የበሮቹ ቦታ ገና አልተሞላም። የገቡበትን በር ይምረጡ።", "Entrance coordinates are not set yet. Choose your entrance.");
+    const far = g => Math.hypot(g.lat-coords.latitude, g.lng-coords.longitude);
+    known.sort((a,b) => far(a[1].gps) - far(b[1].gps));
+    $("start").value = known[0][0];
+    say("ቅርብ ያለው በር፦ " + known[0][1].am, "Nearest entrance: " + known[0][1].name);
+  }, () => say("የሎኬሽን ፈቃድ አልተሳካም። በር ይምረጡ።", "Location permission failed. Choose your entrance.", true), {enableHighAccuracy:true});
+};
+
+let lastStep = 0, counting = false;
+function onMotion(e) {
+  const a = e.accelerationIncludingGravity;
+  if (!a || a.x === null) return;
+  if (Math.hypot(a.x,a.y,a.z) > 11.5 && Date.now()-lastStep > 400) {
+    lastStep = Date.now();
+    advance(0.7/METERS);
+  }
+}
+$("sensor").onclick = async () => {
+  if (counting) return;
+  if (!window.DeviceMotionEvent) return say("ይህ ስልክ የእንቅስቃሴ ሴንሰር የለውም።", "This device has no motion sensor.", true);
+  if (DeviceMotionEvent.requestPermission && await DeviceMotionEvent.requestPermission() !== "granted")
+    return say("የእንቅስቃሴ ፈቃድ አልተሰጠም።", "Motion permission was not allowed.", true);
+  addEventListener("devicemotion", onMotion);
+  counting = true;
+  say("እርምጃ ቆጠራ በርቷል። መራመድ ይጀምሩ።", "Step counting is on. Start walking.");
+};
+
+/* ----- location lock: works only at the hospital ----- */
+let stream = null;
+const LOCATION_LOCK = false;  // set to true to allow use only at the hospital
+const HOSPITAL = {lat:7.8383101, lng:38.1850759, radius:400};  // meters
+const metersTo = c => Math.hypot(c.latitude-HOSPITAL.lat, (c.longitude-HOSPITAL.lng)*Math.cos(HOSPITAL.lat*Math.PI/180)) * 111320;
+if (LOCATION_LOCK) {
+  const gate = $("gate"), why = $("why");
+  gate.hidden = false;
+  const fail = text => { gate.hidden = false; why.textContent = text; stopCamera(); };
+  if (!navigator.geolocation) fail("This phone or browser cannot share location.");
+  else navigator.geolocation.watchPosition(({coords}) => {
+    const d = metersTo(coords);
+    if (coords.accuracy > 500) fail("Location is not accurate enough yet. Turn on GPS and wait.");
+    else if (d - Math.min(coords.accuracy,100) <= HOSPITAL.radius) gate.hidden = true;
+    else fail("This website works only at Werabe Hospital. You are about " + Math.round(d) + " m away.");
+  }, () => fail("Allow location access, then reload the page."), {enableHighAccuracy:true});
+}
+
+/* ----- camera guide ----- */
+let heading = null, offset = null;
+const bearing = (a,b) => Math.atan2(b.x-a.x, a.y-b.y)*180/Math.PI;
+function onCompass(e) {
+  if (e.webkitCompassHeading != null) heading = e.webkitCompassHeading;
+  else if (e.absolute && e.alpha != null) heading = 360 - e.alpha;
+}
+function stopCamera() {
+  if (stream) stream.getTracks().forEach(t => t.stop());
+  stream = null;
+  $("ar").hidden = true;
+}
+function guide() {
+  if (!stream) return;
+  const i = pos.i, a = NODES[path[i]], b = NODES[path[i+1]], p = NODES[path[i-1]];
+  let angle = 0, text = "Arrived at room " + target, show = false;
+  if (b && a.f !== b.f) text = "Take the stairs " + (b.f > a.f ? "up" : "down");
+  else if (b) {
+    show = true;
+    if (offset !== null && heading !== null) angle = bearing(pos,b) + offset - heading;
+    else if (p && p.f === a.f) angle = bearing(a,b) - bearing(p,a);
+    angle = ((angle % 360) + 540) % 360 - 180;
+    const side = Math.abs(angle) < 30 ? "Go straight" : Math.abs(angle) > 150 ? "Turn around" : angle > 0 ? "Turn right" : "Turn left";
+    text = side + ", " + Math.round(dist(pos,b)*METERS) + " m";
+  }
+  $("arrow").style.visibility = show ? "visible" : "hidden";
+  $("arrow").style.transform = "perspective(500px) rotateX(48deg) rotate(" + angle + "deg)";
+  $("artext").textContent = text;
+  requestAnimationFrame(guide);
+}
+$("camera").onclick = async () => {
+  if (!path.length) return say("መጀመሪያ የክፍል ቁጥር ያስገቡ።", "Enter a room number first.", true);
+  try {
+    if (window.DeviceOrientationEvent && DeviceOrientationEvent.requestPermission) await DeviceOrientationEvent.requestPermission();
+    stream = await navigator.mediaDevices.getUserMedia({video:{facingMode:"environment"}});
+  } catch (e) { return say("የካሜራ ፈቃድ አልተሰጠም።", "Camera permission was not allowed.", true); }
+  $("video").srcObject = stream;
+  $("ar").hidden = false;
+  addEventListener("deviceorientationabsolute", onCompass);
+  addEventListener("deviceorientation", onCompass);
+  guide();
+};
+$("close").onclick = stopCamera;
+$("next").onclick = () => advance(1e9);
+$("align").onclick = () => {
+  const b = NODES[path[pos.i+1]];
+  if (heading === null || !b) { $("align").textContent = "Compass not available"; return; }
+  offset = heading - bearing(pos,b);
+  $("align").textContent = "Compass set";
+};
+
+draw();
+frame();
+</script>
+<script>
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js");
+</script>
+</body>
+</html>

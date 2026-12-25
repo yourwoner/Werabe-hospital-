@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="am">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Record voice</title>
+<style>
+body{max-width:520px;margin:auto;padding:14px;font:17px/1.5 system-ui;background:#fff;color:#000}
+div{border:1px solid #000;border-radius:10px;padding:12px;margin:10px 0}
+button,a{font:inherit;padding:9px 14px;border-radius:8px;border:1px solid #000;background:#ff7a00;color:#000;margin-right:8px;text-decoration:none;display:inline-block}
+audio{display:block;width:100%;margin-top:8px}
+</style>
+</head>
+<body>
+<h2>የአማርኛ ድምጽ መቅጃ</h2>
+<p>Record each phrase, press Save, then upload the saved files into the <b>audio</b> folder.</p>
+<main id="list"></main>
+<script>
+const PHRASES = {
+  straight:"ቀጥ ብለው ይሂዱ።", right:"ወደ ቀኝ ይታጠፉ።", left:"ወደ ግራ ይታጠፉ።",
+  up:"በደረጃው ወደ ላይ ይውጡ።", down:"በደረጃው ወደ ታች ይውረዱ።", arrived:"ደርሰዋል።",
+  wrong:"ተሳስተዋል። ወደ ብርቱካናማው መስመር ይመለሱ።", onroute:"በትክክለኛው መንገድ ላይ ነዎት።",
+  notfound:"ክፍሉ አልተገኘም። ቁጥሩን ያረጋግጡ።"
+};
+for (const [key,text] of Object.entries(PHRASES)) {
+  const box = document.createElement("div");
+  box.innerHTML = "<p>" + text + "</p><button>Record</button><a hidden>Save</a><audio controls hidden></audio>";
+  document.getElementById("list").append(box);
+  const [button, link, audio] = [box.querySelector("button"), box.querySelector("a"), box.querySelector("audio")];
+  let rec = null;
+  button.onclick = async () => {
+    if (rec && rec.state === "recording") return rec.stop();
+    let stream;
+    try { stream = await navigator.mediaDevices.getUserMedia({audio:true}); }
+    catch (e) { return alert("Microphone permission is needed."); }
+    const parts = [];
+    rec = new MediaRecorder(stream);
+    rec.ondataavailable = e => parts.push(e.data);
+    rec.onstop = () => {
+      stream.getTracks().forEach(t => t.stop());
+      const blob = new Blob(parts, {type:rec.mimeType});
+      audio.src = link.href = URL.createObjectURL(blob);
+      link.download = key + (rec.mimeType.includes("mp4") ? ".m4a" : ".webm");
+      link.hidden = audio.hidden = false;
+      button.textContent = "Record again";
+    };
+    rec.start();
+    button.textContent = "Stop";
+  };
+}
+</script>
+</body>
+</html>
