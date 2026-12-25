@@ -5,6 +5,8 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Record voice</title>
 <style>
+[hidden]{display:none!important}
+.status{font-weight:700}
 body{max-width:520px;margin:auto;padding:14px;font:17px/1.5 system-ui;background:#fff;color:#000}
 div{border:1px solid #000;border-radius:10px;padding:12px;margin:10px 0}
 button,a{font:inherit;padding:9px 14px;border-radius:8px;border:1px solid #000;background:#ff7a00;color:#000;margin-right:8px;text-decoration:none;display:inline-block}
@@ -24,10 +26,12 @@ const PHRASES = {
 };
 for (const [key,text] of Object.entries(PHRASES)) {
   const box = document.createElement("div");
-  box.innerHTML = "<p>" + text + "</p><button>Record</button><a hidden>Save</a><audio controls hidden></audio>";
+  box.innerHTML = "<p>" + text + "</p><button>Record</button><a hidden>Save</a><audio controls hidden></audio><p class='status' aria-live='polite'></p>";
   document.getElementById("list").append(box);
   const [button, link, audio] = [box.querySelector("button"), box.querySelector("a"), box.querySelector("audio")];
+  const status = box.querySelector(".status");
   let rec = null;
+  link.onclick = () => { status.textContent = "አውርዷል፦ " + link.download + " — በስልክዎ Downloads ውስጥ ይፈልጉ።"; };
   button.onclick = async () => {
     if (rec && rec.state === "recording") return rec.stop();
     let stream;
@@ -37,15 +41,18 @@ for (const [key,text] of Object.entries(PHRASES)) {
     rec = new MediaRecorder(stream);
     rec.ondataavailable = e => parts.push(e.data);
     rec.onstop = () => {
+      if (!parts.some(p => p.size)) { status.textContent = "ምንም ድምጽ አልተቀዳም። እንደገና ይሞክሩ።"; button.textContent = "Record"; return; }
       stream.getTracks().forEach(t => t.stop());
       const blob = new Blob(parts, {type:rec.mimeType});
       audio.src = link.href = URL.createObjectURL(blob);
       link.download = key + (rec.mimeType.includes("mp4") ? ".m4a" : ".webm");
       link.hidden = audio.hidden = false;
       button.textContent = "Record again";
+      status.textContent = "ተቀድቷል። ያዳምጡ፣ ከዚያ Save ይንኩ።";
     };
     rec.start();
     button.textContent = "Stop";
+    status.textContent = "እየቀዳ ነው... ሲጨርሱ Stop ይንኩ።";
   };
 }
 </script>
