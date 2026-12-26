@@ -353,19 +353,25 @@ BLOCKS.forEach((k,i) => {
 });
 // front tower with the pointed arch windows
 const arches = tex(440,720, g => {
-  g.fillStyle = "#f4f1ea"; g.fillRect(0,0,440,720);
-  g.fillStyle = "#e8894f"; g.fillRect(0,0,16,720); g.fillRect(424,0,16,720);
-  const shape = () => { g.beginPath(); g.moveTo(50,540); g.lineTo(50,280);
-    g.quadraticCurveTo(60,110,220,55); g.quadraticCurveTo(380,110,390,280); g.lineTo(390,540); g.closePath(); };
-  shape(); g.fillStyle = "#2f64b5"; g.fill();
-  g.save(); g.clip(); g.strokeStyle = "#fff"; g.lineWidth = 8;
-  for (let x = 50; x <= 305; x += 85) { g.beginPath(); g.moveTo(x,540); g.lineTo(x,250);
-    g.quadraticCurveTo(x+10,150,x+85,90); g.moveTo(x+85,540); g.lineTo(x+85,250); g.quadraticCurveTo(x+75,150,x,90); g.stroke(); }
-  g.lineWidth = 3; for (let y = 300; y < 540; y += 40) { g.beginPath(); g.moveTo(50,y); g.lineTo(390,y); g.stroke(); }
-  g.restore(); shape(); g.lineWidth = 12; g.strokeStyle = "#fff"; g.stroke();
-  g.fillStyle = "#35506b"; g.fillRect(40,580,360,140);
-  g.strokeStyle = "#fff"; g.lineWidth = 6; for (let x = 40; x <= 400; x += 45) g.strokeRect(x,580,1,140);
-  g.fillRect(30,562,380,18);
+  g.fillStyle = "#e9e7e2"; g.fillRect(0,0,440,720);
+  g.fillStyle = "#c9754e"; g.fillRect(0,0,18,720); g.fillRect(422,0,18,720);
+  const outline = () => { g.beginPath(); g.moveTo(45,560); g.lineTo(45,270);
+    g.bezierCurveTo(50,140,140,55,220,45); g.bezierCurveTo(300,55,390,140,395,270); g.lineTo(395,560); g.closePath(); };
+  outline(); g.fillStyle = "#1f3f99"; g.fill();
+  g.save(); g.clip();
+  g.strokeStyle = "#b9c8ee"; g.lineWidth = 3;
+  for (let y = 120; y < 560; y += 34) { g.beginPath(); g.moveTo(45,y); g.lineTo(395,y); g.stroke(); }
+  for (let x = 74; x < 395; x += 29) { g.beginPath(); g.moveTo(x,230); g.lineTo(x,560); g.stroke(); }
+  g.strokeStyle = "#f4f2ec"; g.lineWidth = 11;
+  for (let x = 45; x < 395; x += 87.5) for (const wide of [1,2]) {
+    const span = 87.5*wide, top = 270 - 75*wide;
+    g.beginPath(); g.moveTo(x,560); g.lineTo(x,300);
+    g.quadraticCurveTo(x+4,top+50,x+span/2,top); g.quadraticCurveTo(x+span-4,top+50,x+span,300); g.lineTo(x+span,560); g.stroke();
+  }
+  g.restore(); outline(); g.lineWidth = 13; g.strokeStyle = "#f4f2ec"; g.stroke();
+  g.fillStyle = "#33475c"; g.fillRect(36,590,368,130);
+  g.strokeStyle = "#fff"; g.lineWidth = 5; for (let x = 36; x <= 404; x += 41) g.strokeRect(x,590,1,130);
+  g.fillStyle = "#e9e7e2"; g.fillRect(24,562,392,26); g.fillRect(214,590,12,130);
 });
 const sign = tex(1024,150, g => {
   g.fillStyle = "#fff"; g.fillRect(0,0,1024,150);
@@ -381,8 +387,8 @@ function panel(map,w,h,x,y,z) {
 wall(22,42,24, 118,21,129, 0xf4f1ea);
 panel(arches, 22,36, 118,18,141.2);
 panel(sign, 23,3.6, 118,39.5,141.4);
-const roof = new THREE.Mesh(new THREE.ConeGeometry(10,9,4), mat(0xd9b24a));
-roof.position.set(0,42,47); roof.rotation.y = Math.PI/4; scene.add(roof);
+const roof = new THREE.Mesh(new THREE.ConeGeometry(17,13,4), mat(0xd9b24a));
+roof.position.set(0,48.5,62); roof.rotation.y = Math.PI/4; scene.add(roof);
 // rear building centre: an arched gate joining the two wings
 wall(7,32,18, 108,16,14, 0xe9e2cf); wall(7,32,18, 128,16,14, 0xe9e2cf);
 wall(27,9,18, 118,31,14, 0xe9e2cf);
@@ -396,6 +402,36 @@ for (const [x,z] of [[30,160],[48,162],[66,158],[170,158],[190,162],[205,150],[6
 box(20,6,6, 165,3,180, mat(0x3f9d4a));                              // green bus
 for (const [n,[x,y,f]] of Object.entries(ROOMS)) box(4,2.5,3.5, x, f*10+1.6, y, mat(0x111111));
 
+// ----- details taken from the drone photos -----
+const solid = (w,h,d,x,y,z,color) => box(w,h,d,x,y,z,mat(color));
+// dark overhanging eaves on the front wings
+for (const x of [89,147]) for (const y of [9.2,18.4]) wall(40,.9,27, x,y,127.5, 0x5a3426);
+// entrance: canopy columns and wide steps
+for (const x of [108,118,128]) solid(1,9,1, x,4.5,142.5, 0xf4f1ea);
+for (let i = 0; i < 4; i++) solid(20-i, .5, 2, 118, 2-i*.5, 143+i*2, 0xd8d2c6);
+// rear building: blue glass bays, grey roof pavilions, outer wings
+for (const x of [66,96,140,170]) wall(13,28,.8, x,14,27.8, 0, facade(5,5,"#2a5fae"));
+for (const x of [73,163]) { wall(20,6,18, x,31,14, 0xdcd8cc); solid(22,.8,20, x,34.4,14, 0xaeb4ba); }
+for (const x of [27,209]) { wall(26,22,20, x,11,15, 0, facade(4,6,"#35506b")); solid(27,.8,21, x,22.4,15, 0xaeb4ba); }
+// curved road on the left with yellow-green hedges
+const bend = new THREE.CatmullRomCurve3([[108,188],[20,186],[-28,165],[-30,125],[-5,90],[22,45],[35,-25]].map(([x,z]) => new THREE.Vector3(x-118,-.2,z-60)));
+const spots = bend.getSpacedPoints(60);
+for (let i = 1; i < spots.length; i++) {
+  const a = spots[i-1], b = spots[i], mid = a.clone().add(b).multiplyScalar(.5), turn = Math.atan2(b.x-a.x, b.z-a.z);
+  const part = (w,h,side,color) => {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(w,h,a.distanceTo(b)+1.5), mat(color));
+    m.position.set(mid.x + Math.cos(turn)*side, mid.y + h/2, mid.z - Math.sin(turn)*side);
+    m.rotation.y = turn; scene.add(m);
+  };
+  part(11,.3,0,0x4a4e55);
+  if (i % 4) { part(1.2,1.6,7,0x9a9a2e); part(1.2,1.6,-7,0x9a9a2e); }
+}
+// front lawn hedges and young trees
+for (const x of [62,184]) { solid(70,1.6,1.4, x,.8,160, 0x9a9a2e); solid(70,1.6,1.4, x,.8,146, 0x9a9a2e); }
+for (let x = 28; x <= 208; x += 9) if (Math.abs(x-118) > 22) {
+  const t = new THREE.Mesh(new THREE.SphereGeometry(2.2,8,6), mat(0x35672f));
+  t.position.set(x-118,2.4,x%2 ? 195-60 : 198-60); scene.add(t);
+}
 let routeGroup = new THREE.Group(); scene.add(routeGroup);
 const ball = color => { const o = new THREE.Mesh(new THREE.SphereGeometry(2.4,20,14), new THREE.MeshBasicMaterial({color, depthTest:false})); o.renderOrder = 3; scene.add(o); return o; };
 const me = ball(0x0066ff), bad = ball(0xd00020);
