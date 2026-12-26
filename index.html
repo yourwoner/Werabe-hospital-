@@ -36,7 +36,7 @@ small{display:block;opacity:.75}
 #ar canvas#floor{position:absolute;inset:0;width:100%;height:100%;background:none;border:0;border-radius:0;pointer-events:none}
 #arrow{top:18%!important}
 #align{display:none}
-#ask{position:fixed;inset:0;z-index:8;background:var(--bg);display:flex;flex-direction:column;justify-content:center;gap:12px;padding:24px;text-align:center}
+#ask{position:fixed;inset:0;z-index:12;background:var(--bg);display:flex;flex-direction:column;justify-content:center;gap:12px;padding:24px;text-align:center}
 #ask[hidden]{display:none}
 #ask input{flex:none;font-size:1.6rem;text-align:center}
 </style>
@@ -78,6 +78,9 @@ main #view canvas#map{display:block;width:100%;height:80vh;height:80dvh;border:0
 main #view.full{width:auto;margin:0}
 main #view.full canvas#map{height:100%;background:var(--bg)}
 body{overflow-x:hidden}
+/* only the 3D view: no title, search box or start list */
+main header,#search,main .row:has(> #start){display:none}
+body.noroute #msg{display:none}
 body.viewtab #view.full ~ .row{position:fixed;left:8px;right:8px;bottom:8px;z-index:6;justify-content:center}
 body.viewtab #msg{position:fixed;left:8px;right:8px;bottom:76px;z-index:6}
 #inroom{position:fixed;inset:0;z-index:10;background:#000}
@@ -127,6 +130,7 @@ body.viewtab #msg{position:fixed;left:8px;right:8px;bottom:76px;z-index:6}
   <button id="walk">Walk one step</button>
   <button id="sensor">Count my steps</button>
   <button class="main" id="enter">Go inside the room</button>
+  <button id="change">Change room</button>
   <button id="inside">See inside</button>
   <button id="zoom">Zoom in / out</button>
 </div>
@@ -702,6 +706,7 @@ const ball = color => { const o = new THREE.Mesh(new THREE.SphereGeometry(2.4,20
 const me = ball(0x0066ff), bad = ball(0xd00020);
 let tag = null;
 function draw() {
+  document.body.classList.toggle("noroute", !path.length);
   if (pos && radius < 200) look.copy(at(pos));
   scene.remove(routeGroup); routeGroup = new THREE.Group(); scene.add(routeGroup);
   for (let i = 1; i < path.length; i++) {
@@ -1059,6 +1064,7 @@ const LABELS = {
   walk:["አንድ እርምጃ","Walk one step"], sensor:["እርምጃ ቁጠር","Count my steps"], zoom:["አቅርብ / አርቅ","Zoom in / out"],
   align:["መንገዱን እያየሁ ነው","I am facing the path"], next:["ደርሻለሁ","I reached it"], close:["ዝጋ","Close"],
   enter:["ወደ ክፍሉ ግባ","Go inside the room"], inclose:["ውጣ","Leave room"],
+  change:["ክፍል ቀይር","Change room"],
   help:["ይህ ናሙና ነው፣ ትክክለኛው የሆስፒታሉ ፕላን አይደለም። በአንድ ጣት ያዙሩ፣ በሁለት ጣት ያቅርቡ። የተሳሳተ መንገድ ለመሞከር ካርታውን ይንኩ።","Sample layout, not the real hospital. One finger rotates, two fingers zoom and move. Tap the map to test a wrong turn."]
 };
 function applyLang() {
@@ -1134,6 +1140,7 @@ $("askgo").onclick = () => {
   $("room").value = n;
   if (!here) {                               // first visit: show the map in a new tab
     const page = "./?view=" + n;
+    if (document.body.classList.contains("viewtab")) return void (location.href = page);
     if (!window.open(page, "_blank")) location.href = page;
     return;
   }
@@ -1141,6 +1148,7 @@ $("askgo").onclick = () => {
   start();
   $("camera").onclick();
 };
+$("change").onclick = () => { $("askroom").value = ""; $("askerr").textContent = ""; askRoom(); };
 $("askroom").onkeydown = e => { if (e.key === "Enter") $("askgo").onclick(); };
 const wanted = new URLSearchParams(location.search).get("view");
 if (wanted && ROOMS[wanted]) {               // the map tab: route on a full screen map
