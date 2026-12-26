@@ -608,6 +608,16 @@ for (let i = 0; i < 30; i++) solid(.8,.8,.8, 234+(i*11)%29, .9, 33+(i*17)%25, i%
 // white railings at the front gate
 for (const [a,b] of [[30,101],[135,206]]) fence(a,264, b,264);
 
+/* ----- guard houses on both sides of the main gate ----- */
+for (const [x,door] of [[93,1],[143,-1]]) {
+  solid(9,7,8, x,3.5,258, 0xeadfb8);                       // walls
+  solid(9.3,1.2,8.3, x,.6,258, 0xe8761f);                  // orange base
+  gable(11,10, x,7,258, "#c4654a", 2.8);                   // roof
+  solid(.3,4.5,2.4, x+door*4.6, 2.3,258, 0x5a3426);        // door faces the road
+  solid(4,2.4,.3, x,4.3,262.1, 0x26394d);                  // front window
+  solid(4.4,.3,.5, x,3,262.2, 0xffffff);                   // sill
+}
+
 /* ----- realism: surface textures, sun shadows, haze ----- */
 const maxAni = renderer.capabilities.getMaxAnisotropy();
 function surface(paint) {
