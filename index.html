@@ -33,12 +33,15 @@ small{display:block;opacity:.75}
 #view.full{position:fixed;inset:0;z-index:4;background:var(--bg)}
 #view.full canvas{height:100%;border:0;border-radius:0}
 #gps,#walk,#sensor,#zoom,#start{display:none}
+#ar canvas#floor{position:absolute;inset:0;width:100%;height:100%;background:none;border:0;border-radius:0;pointer-events:none}
+#arrow{top:18%!important}
 </style>
 </head>
 <body>
 <div id="gate" hidden><p id="why">Checking that you are at the hospital...</p></div>
 <div id="ar" hidden>
   <video id="video" autoplay playsinline muted></video>
+  <canvas id="floor"></canvas>
   <div id="artext"></div>
   <svg id="arrow" viewBox="0 0 100 100" aria-hidden="true"><path d="M50 4 L92 52 H66 V96 H34 V52 H8 Z" fill="#ff7a00" stroke="#fff" stroke-width="3"/></svg>
   <div class="row" id="arbar">
@@ -497,6 +500,59 @@ function stopCamera() {
   stream = null;
   $("ar").hidden = true;
 }
+// draws the route ahead as a line on the floor: straight part, then the turn
+function drawPath(facing) {
+  const c = $("floor"), w = c.width = c.clientWidth, h = c.height = c.clientHeight;
+  const g = c.getContext("2d"), rad = facing*Math.PI/180;
+  // route points relative to you: [right, forward]; long stretches are shortened so turns stay visible
+  const pts = [[0,2]];
+  let last = pos;
+  for (let k = pos.i+1; k < path.length && pts.length < 4; k++) {
+    const n = NODES[path[k]];
+    if (n.f !== last.f) break;
+    const dx = n.x-last.x, dy = n.y-last.y, len = Math.hypot(dx,dy);
+    if (len > .1) {
+      const t = bearing(last,n)*Math.PI/180 - rad, d = Math.min(len, pts.length === 1 ? 7 : 5);
+      const [x,z] = pts[pts.length-1];
+      pts.push([x + d*Math.sin(t), z + d*Math.cos(t)]);
+    }
+    last = n;
+  }
+  const dots = [];  // small steps along the line
+  for (let k = 1; k < pts.length; k++) {
+    const [ax,az] = pts[k-1], [bx,bz] = pts[k], n = Math.ceil(Math.hypot(bx-ax,bz-az)/.25);
+    for (let j = 0; j < n; j++) dots.push([ax+(bx-ax)*j/n, az+(bz-az)*j/n]);
+  }
+  const project = ([x,z]) => [w/2 + h*.55*x/z, h*.36 + h*.55*1.6/z];
+  g.lineCap = g.lineJoin = "round";
+  const stroke = (a,b,color,width) => {
+    g.beginPath(); g.moveTo(...a); g.lineTo(...b); g.strokeStyle = color; g.lineWidth = width; g.stroke();
+  };
+  for (const [color,size] of [["#fff",.55],["#ff7a00",.42]])
+    for (let i = dots.length-1; i > 0; i--)
+      if (dots[i][1] > 1 && dots[i-1][1] > 1) stroke(project(dots[i-1]), project(dots[i]), color, h*.55*size/dots[i][1]);
+  // moving chevrons that point the way
+  const shift = Math.floor(Date.now()/120) % 6;
+  for (let i = shift; i+2 < dots.length; i += 6) {
+    const [x,z] = dots[i], [nx,nz] = dots[i+2];
+    if (z < 1.2 || nz < 1.2) continue;
+    const len = Math.hypot(nx-x,nz-z) || 1, ux = (nx-x)/len, uz = (nz-z)/len;
+    for (const side of [1,-1])
+      stroke(project([x - ux*.12 - side*uz*.17, z - uz*.12 + side*ux*.17]), project([x+ux*.15, z+uz*.15]), "#fff", h*.55*.07/z);
+  }
+  // end of the line: an arrow head
+  const [ex,ez] = pts[pts.length-1], [sx,sz] = pts[pts.length-2] || pts[0];
+  const len = Math.hypot(ex-sx,ez-sz);
+  if (len && ez > 1.2) {
+    const ux = (ex-sx)/len, uz = (ez-sz)/len;
+    g.beginPath();
+    g.moveTo(...project([ex+ux, ez+uz]));
+    g.lineTo(...project([ex-uz*.6, Math.max(1,ez+ux*.6)]));
+    g.lineTo(...project([ex+uz*.6, Math.max(1,ez-ux*.6)]));
+    g.fillStyle = "#ff7a00"; g.fill();
+  }
+}
+
 function guide() {
   if (!stream) return;
   const i = pos.i, a = NODES[path[i]], b = NODES[path[i+1]], p = NODES[path[i-1]];
@@ -510,7 +566,9 @@ function guide() {
     const side = Math.abs(angle) < 30 ? L("ቀጥ ይሂዱ","Go straight") : Math.abs(angle) > 150 ? L("ይመለሱ","Turn around") : angle > 0 ? L("ወደ ቀኝ","Turn right") : L("ወደ ግራ","Turn left");
     text = side + ", " + Math.round(dist(pos,b)*METERS) + L(" ሜትር", " m");
   }
-  $("arrow").style.visibility = show ? "visible" : "hidden";
+  $("arrow").style.visibility = show && Math.abs(angle) > 60 ? "visible" : "hidden";
+  $("floor").style.visibility = show ? "visible" : "hidden";
+  if (show) drawPath(bearing(pos,b) - angle);
   $("arrow").style.transform = "perspective(500px) rotateX(48deg) rotate(" + angle + "deg)";
   $("artext").textContent = text;
   requestAnimationFrame(guide);
