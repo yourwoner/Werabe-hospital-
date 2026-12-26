@@ -28,6 +28,10 @@ small{display:block;opacity:.75}
 #arrow{position:absolute;left:50%;top:40%;width:200px;margin-left:-100px}
 #artext{position:absolute;top:0;left:0;right:0;padding:18px;background:rgba(0,0,0,.7);font-size:1.4rem;font-weight:700;text-align:center}
 #arbar{position:absolute;bottom:0;left:0;right:0;padding:12px}
+#view{position:relative}
+#full{position:absolute;top:8px;right:8px;background:var(--teal);color:#000;font-weight:600}
+#view.full{position:fixed;inset:0;z-index:4;background:var(--bg)}
+#view.full canvas{height:100%;border:0;border-radius:0}
 </style>
 </head>
 <body>
@@ -43,7 +47,8 @@ small{display:block;opacity:.75}
   </div>
 </div>
 <main>
-<h1>Werabe Hospital Wayfinder</h1>
+<h1 id="title">Werabe Hospital Wayfinder</h1>
+<div class="row"><select id="lang" aria-label="Language"><option value="en">English</option><option value="am">አማርኛ</option></select></div>
 <div class="row">
   <input id="room" inputmode="numeric" placeholder="Room number, e.g. 63">
   <button class="main" id="go">Show route</button>
@@ -55,7 +60,7 @@ small{display:block;opacity:.75}
 </div>
 <div id="msg" aria-live="polite">Enter a room number to begin.</div>
 <small id="note"></small>
-<canvas id="map"></canvas>
+<div id="view"><canvas id="map"></canvas><button id="full">Full screen</button></div>
 <div class="row" style="margin-top:8px">
   <button id="walk">Walk one step</button>
   <button id="sensor">Count my steps</button>
@@ -63,7 +68,7 @@ small{display:block;opacity:.75}
   <button id="inside">See inside</button>
   <button id="zoom">Zoom in / out</button>
 </div>
-<small>Sample layout, not the real hospital. One finger rotates, two fingers zoom and move. Tap the map to test a wrong turn.</small>
+<small id="help">Sample layout, not the real hospital. One finger rotates, two fingers zoom and move. Tap the map to test a wrong turn.</small>
 </main>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script>
@@ -98,6 +103,9 @@ const METERS = 1;
 // =============================================
 
 const $ = id => document.getElementById(id);
+let lang = "en", lastMsg = null;
+try { lang = localStorage.getItem("lang") || "en"; } catch (e) {}
+const L = (am, en) => lang === "am" ? am : en;
 for (const [n,r] of Object.entries(ROOMS)) {
   NODES["r"+n] = {x:r[0], y:r[1], f:r[2]};
   EDGES.push([r[3], "r"+n]);
@@ -140,7 +148,8 @@ for (const key of Object.keys(CLIP_WORDS)) (async () => {
 })();
 
 function say(text, en, bad) {
-  $("msg").textContent = (bad ? "✕ " : "") + en;
+  lastMsg = [text, en, bad];
+  $("msg").textContent = (bad ? "✕ " : "") + L(text, en);
   $("msg").className = bad ? "bad" : "";
   player.pause();
   const key = Object.keys(CLIP_WORDS).find(k => text.includes(CLIP_WORDS[k]));
@@ -417,7 +426,7 @@ let seeThrough = false;
 $("inside").onclick = () => {
   seeThrough = !seeThrough;
   for (const m of walls) { m.transparent = seeThrough; m.opacity = seeThrough ? .15 : 1; m.depthWrite = !seeThrough; m.needsUpdate = true; }
-  $("inside").textContent = seeThrough ? "Solid buildings" : "See inside";
+  $("inside").textContent = seeThrough ? L("ህንጻዎችን ሙላ", "Solid buildings") : L("ውስጡን አሳይ", "See inside");
 };
 $("zoom").onclick = () => {
   const close = radius > 150 && pos;
@@ -426,7 +435,7 @@ $("zoom").onclick = () => {
 };
 $("room").onkeydown = e => { if (e.key === "Enter") start(); };
 $("walk").onclick = () => advance(8);
-$("voice").onclick = () => { voice = !voice; $("voice").textContent = "Voice: " + (voice ? "on" : "off"); };
+$("voice").onclick = () => { voice = !voice; $("voice").textContent = L("ድምጽ፦ " + (voice ? "በርቷል" : "ጠፍቷል"), "Voice: " + (voice ? "on" : "off")); };
 
 $("gps").onclick = () => {
   if (!navigator.geolocation) return say("ሎኬሽን አይገኝም። የገቡበትን በር ይምረጡ።", "Location is not available. Choose your entrance.", true);
@@ -461,20 +470,20 @@ $("sensor").onclick = async () => {
 
 /* ----- location lock: works only at the hospital ----- */
 let stream = null;
-const LOCATION_LOCK = false;  // set to true to allow use only at the hospital
+const LOCATION_LOCK = true;  // works only at the hospital; false = test anywhere
 const HOSPITAL = {lat:7.8383101, lng:38.1850759, radius:400};  // meters
 const metersTo = c => Math.hypot(c.latitude-HOSPITAL.lat, (c.longitude-HOSPITAL.lng)*Math.cos(HOSPITAL.lat*Math.PI/180)) * 111320;
 if (LOCATION_LOCK) {
   const gate = $("gate"), why = $("why");
   gate.hidden = false;
   const fail = text => { gate.hidden = false; why.textContent = text; stopCamera(); };
-  if (!navigator.geolocation) fail("This phone or browser cannot share location.");
+  if (!navigator.geolocation) fail(L("ይህ ስልክ ሎኬሽን ማጋራት አይችልም።", "This phone or browser cannot share location."));
   else navigator.geolocation.watchPosition(({coords}) => {
     const d = metersTo(coords);
-    if (coords.accuracy > 500) fail("Location is not accurate enough yet. Turn on GPS and wait.");
+    if (coords.accuracy > 500) fail(L("ሎኬሽኑ ገና ትክክል አይደለም። GPS ያብሩና ይጠብቁ።", "Location is not accurate enough yet. Turn on GPS and wait."));
     else if (d - Math.min(coords.accuracy,100) <= HOSPITAL.radius) gate.hidden = true;
-    else fail("This website works only at Werabe Hospital. You are about " + Math.round(d) + " m away.");
-  }, () => fail("Allow location access, then reload the page."), {enableHighAccuracy:true});
+    else fail(L("ይህ ድረ ገጽ የሚሰራው በወራቤ ሆስፒታል ብቻ ነው። ወደ " + Math.round(d) + " ሜትር ርቀዋል።", "This website works only at Werabe Hospital. You are about " + Math.round(d) + " m away."));
+  }, () => fail(L("የሎኬሽን ፈቃድ ይስጡና ገጹን እንደገና ይክፈቱ።", "Allow location access, then reload the page.")), {enableHighAccuracy:true});
 }
 
 /* ----- camera guide ----- */
@@ -492,15 +501,15 @@ function stopCamera() {
 function guide() {
   if (!stream) return;
   const i = pos.i, a = NODES[path[i]], b = NODES[path[i+1]], p = NODES[path[i-1]];
-  let angle = 0, text = "Arrived at room " + target, show = false;
-  if (b && a.f !== b.f) text = "Take the stairs " + (b.f > a.f ? "up" : "down");
+  let angle = 0, text = L("ክፍል " + target + " ደርሰዋል", "Arrived at room " + target), show = false;
+  if (b && a.f !== b.f) text = b.f > a.f ? L("በደረጃው ይውጡ", "Take the stairs up") : L("በደረጃው ይውረዱ", "Take the stairs down");
   else if (b) {
     show = true;
     if (offset !== null && heading !== null) angle = bearing(pos,b) + offset - heading;
     else if (p && p.f === a.f) angle = bearing(a,b) - bearing(p,a);
     angle = ((angle % 360) + 540) % 360 - 180;
-    const side = Math.abs(angle) < 30 ? "Go straight" : Math.abs(angle) > 150 ? "Turn around" : angle > 0 ? "Turn right" : "Turn left";
-    text = side + ", " + Math.round(dist(pos,b)*METERS) + " m";
+    const side = Math.abs(angle) < 30 ? L("ቀጥ ይሂዱ","Go straight") : Math.abs(angle) > 150 ? L("ይመለሱ","Turn around") : angle > 0 ? L("ወደ ቀኝ","Turn right") : L("ወደ ግራ","Turn left");
+    text = side + ", " + Math.round(dist(pos,b)*METERS) + L(" ሜትር", " m");
   }
   $("arrow").style.visibility = show ? "visible" : "hidden";
   $("arrow").style.transform = "perspective(500px) rotateX(48deg) rotate(" + angle + "deg)";
@@ -523,11 +532,40 @@ $("close").onclick = stopCamera;
 $("next").onclick = () => advance(1e9);
 $("align").onclick = () => {
   const b = NODES[path[pos.i+1]];
-  if (heading === null || !b) { $("align").textContent = "Compass not available"; return; }
+  if (heading === null || !b) { $("align").textContent = L("ኮምፓስ የለም", "Compass not available"); return; }
   offset = heading - bearing(pos,b);
-  $("align").textContent = "Compass set";
+  $("align").textContent = L("ኮምፓስ ተስተካክሏል", "Compass set");
 };
 
+function setFull(on) {
+  $("view").classList.toggle("full", on);
+  $("full").textContent = on ? L("ዝጋ", "Exit") : L("ሙሉ ስክሪን", "Full screen");
+}
+$("full").onclick = () => setFull(!$("view").classList.contains("full"));
+
+const LABELS = {
+  title:["የወራቤ ሆስፒታል መንገድ መሪ","Werabe Hospital Wayfinder"], go:["መንገድ አሳይ","Show route"],
+  camera:["የካሜራ መመሪያ","Camera guide"], gps:["ሎኬሽኔን ተጠቀም","Use my location"],
+  walk:["አንድ እርምጃ","Walk one step"], sensor:["እርምጃ ቁጠር","Count my steps"], zoom:["አቅርብ / አርቅ","Zoom in / out"],
+  align:["መንገዱን እያየሁ ነው","I am facing the path"], next:["ደርሻለሁ","I reached it"], close:["ዝጋ","Close"],
+  help:["ይህ ናሙና ነው፣ ትክክለኛው የሆስፒታሉ ፕላን አይደለም። በአንድ ጣት ያዙሩ፣ በሁለት ጣት ያቅርቡ። የተሳሳተ መንገድ ለመሞከር ካርታውን ይንኩ።","Sample layout, not the real hospital. One finger rotates, two fingers zoom and move. Tap the map to test a wrong turn."]
+};
+function applyLang() {
+  for (const [id,[am,en]] of Object.entries(LABELS)) $(id).textContent = L(am,en);
+  $("room").placeholder = L("የክፍል ቁጥር፣ ለምሳሌ 63", "Room number, e.g. 63");
+  [...$("start").options].forEach(o => o.text = L("መነሻ፦ " + ENTRANCES[o.value].am, "Start at: " + ENTRANCES[o.value].name));
+  $("voice").textContent = L("ድምጽ፦ " + (voice ? "በርቷል" : "ጠፍቷል"), "Voice: " + (voice ? "on" : "off"));
+  $("inside").textContent = seeThrough ? L("ህንጻዎችን ሙላ", "Solid buildings") : L("ውስጡን አሳይ", "See inside");
+  $("msg").textContent = lastMsg ? (lastMsg[2] ? "✕ " : "") + L(lastMsg[0], lastMsg[1]) : L("የክፍል ቁጥር ያስገቡ።", "Enter a room number to begin.");
+  setFull($("view").classList.contains("full"));
+}
+$("lang").value = lang;
+$("lang").onchange = () => {
+  lang = $("lang").value;
+  try { localStorage.setItem("lang", lang); } catch (e) {}
+  applyLang();
+};
+applyLang();
 draw();
 frame();
 </script>
