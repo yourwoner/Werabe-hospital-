@@ -436,7 +436,7 @@ function car(x,z,color) {
 }
 // leaves: many small uneven clumps in different greens
 const leaf = new THREE.IcosahedronGeometry(1,1);
-const greens = [0x2f6b2f,0x3f7f35,0x55913d,0x27562b].map(c => new THREE.MeshLambertMaterial({color:c, flatShading:true}));
+const greens = [0x2f6b2f,0x3f7f35,0x55913d,0x27562b].map(c => new THREE.MeshLambertMaterial({color:c}));
 function clump(x,y,z,r,i) {
   const m = new THREE.Mesh(leaf, greens[i % greens.length]);
   m.position.set(x-118,y,z-60); m.scale.set(r, r*.75, r); m.rotation.set(i,i*2,i*3); scene.add(m);
