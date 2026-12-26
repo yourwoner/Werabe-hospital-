@@ -78,6 +78,8 @@ main #view canvas#map{display:block;width:100%;height:80vh;height:80dvh;border:0
 main #view.full{width:auto;margin:0}
 main #view.full canvas#map{height:100%;background:var(--bg)}
 body{overflow-x:hidden}
+body.viewtab #view.full ~ .row{position:fixed;left:8px;right:8px;bottom:8px;z-index:6;justify-content:center}
+body.viewtab #msg{position:fixed;left:8px;right:8px;bottom:76px;z-index:6}
 #inroom{position:fixed;inset:0;z-index:10;background:#000}
 #inroom[hidden]{display:none}
 #inroom canvas{width:100%;height:100%;border:0;border-radius:0;box-shadow:none;touch-action:none}
@@ -1130,12 +1132,25 @@ $("askgo").onclick = () => {
   if (!ROOMS[n]) return void ($("askerr").textContent = L("ክፍሉ አልተገኘም።", "Room not found."));
   $("ask").hidden = true;
   $("room").value = n;
+  if (!here) {                               // first visit: show the map in a new tab
+    const page = "./?view=" + n;
+    if (!window.open(page, "_blank")) location.href = page;
+    return;
+  }
   offset = null;
   start();
   $("camera").onclick();
 };
 $("askroom").onkeydown = e => { if (e.key === "Enter") $("askgo").onclick(); };
-if (location.search && scanned(location.href)) askRoom();
+const wanted = new URLSearchParams(location.search).get("view");
+if (wanted && ROOMS[wanted]) {               // the map tab: route on a full screen map
+  $("room").value = wanted;
+  $("start").value = "main";
+  start();
+  setFull(true);
+  document.body.classList.add("viewtab");
+} else if (!location.search) askRoom();
+else if (scanned(location.href)) askRoom();
 
 draw();
 frame();
