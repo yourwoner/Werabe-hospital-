@@ -293,7 +293,7 @@ function offRoute(p) {
 const cv = $("map");
 const renderer = new THREE.WebGLRenderer({canvas:cv, antialias:true, alpha:true});
 const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(45, 1, 1, 2000);
-scene.add(new THREE.HemisphereLight(0xdcefff, 0x5a5040, .75));
+const sky = new THREE.HemisphereLight(0xdcefff, 0x6a5a45, .62); scene.add(sky);
 const sun = new THREE.DirectionalLight(0xfff1d6, .65); sun.position.set(120,200,160); scene.add(sun);
 const at = (p, up=1) => new THREE.Vector3(p.x-118, p.f*10+up, p.y-60);
 const mat = (color, opacity=1) => new THREE.MeshLambertMaterial({color, transparent:opacity<1, opacity, depthWrite:opacity===1});
@@ -308,7 +308,7 @@ function label(text, x, y, z, size, bg="#000") {
   c.width = g.measureText(text).width+30; c.height = 70;
   g.fillStyle = bg; g.fillRect(0,0,c.width,70);
   g.font = "600 48px system-ui"; g.fillStyle = "#fff"; g.fillText(text,15,52);
-  const s = new THREE.Sprite(new THREE.SpriteMaterial({map:new THREE.CanvasTexture(c), depthTest:false}));
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({map:new THREE.CanvasTexture(c), depthTest:false, fog:false}));
   s.material.map.minFilter = THREE.LinearFilter;
   s.scale.set(size*c.width/70, size, 1); s.position.set(x-118, y, z-60); scene.add(s);
   return s;
@@ -326,7 +326,8 @@ function wall(w,h,d,x,y,z,color,map) {
   return box(w,h,d,x,y,z,m);
 }
 // white wall with rows of windows and an orange band per floor
-const facade = (floors, cols, glass="#8c3f52") => tex(512, floors*64, g => {
+const facade = (floors, cols, glass="#8c3f52") => tex(1024, floors*128, g => {
+  g.scale(2,2);
   for (let f = 0; f < floors; f++) {
     g.fillStyle = "#f4f1ea"; g.fillRect(0,f*64,512,64);
     g.fillStyle = "#e8894f"; g.fillRect(0,f*64+46,512,18);
@@ -337,7 +338,12 @@ const facade = (floors, cols, glass="#8c3f52") => tex(512, floors*64, g => {
       g.fillStyle = sky; g.fillRect(x,f*64+12,w,28);
       g.strokeStyle = "#fff"; g.lineWidth = 3; g.strokeRect(x,f*64+12,w,28);
       g.fillStyle = "#fff"; g.fillRect(x+w/2-1,f*64+12,2,28);
+      g.fillStyle = "rgba(0,0,0,.38)"; g.fillRect(x,f*64+12,w,5); g.fillRect(x,f*64+12,3,28);
+      g.fillStyle = "#cfc8bc"; g.fillRect(x-3,f*64+40,w+6,3);
+      g.fillStyle = "rgba(0,0,0,.25)"; g.fillRect(x-3,f*64+43,w+6,3);
     }
+    for (let n = 0; n < 700; n++) { g.fillStyle = n%2 ? "rgba(90,60,30,.07)" : "rgba(255,255,255,.12)"; g.fillRect(Math.random()*512, f*64+Math.random()*64, 2, 2); }
+    g.fillStyle = "rgba(0,0,0,.2)"; g.fillRect(0,f*64,512,3);
   }
 });
 const floorsOf = [3,3,1,1,1,1,1,1,3,3,1];
@@ -517,6 +523,64 @@ for (const x of [58,73,163,178]) {
   const p = new THREE.Mesh(new THREE.ConeGeometry(5,4,4), mat(0xd9b24a));
   p.position.set(x-118,36.8,14-60); p.rotation.y = Math.PI/4; scene.add(p);
 }
+/* ----- realism: surface textures, sun shadows, haze ----- */
+const maxAni = renderer.capabilities.getMaxAnisotropy();
+function surface(paint) {
+  const c = document.createElement("canvas"); c.width = c.height = 256;
+  paint(c.getContext("2d"));
+  return c;
+}
+const speckle = (base, colors, n, w, h) => surface(g => {
+  g.fillStyle = base; g.fillRect(0,0,256,256);
+  for (let i = 0; i < n; i++) { g.fillStyle = colors[i % colors.length]; g.fillRect(Math.random()*256, Math.random()*256, w, h); }
+});
+const grass = speckle("#5c8240", ["#4a6e31","#6f9650","#86a35a","#537539","#8a7f4e"], 9000, 2, 5);
+const asphalt = speckle("#55585e", ["#484b50","#666a70","#3f4146","#7b7e83"], 6000, 2, 2);
+const soil = speckle("#ab6a57", ["#9a5a49","#bc7c67"], 3000, 3, 3);
+const paving = surface(g => {
+  g.fillStyle = "#7d5047"; g.fillRect(0,0,256,256);
+  for (let y = 0; y < 16; y++) for (let x = -1; x < 8; x++) {
+    g.fillStyle = ["#a9604f","#b56d58","#9a5547","#b9775f"][Math.floor(Math.random()*4)];
+    g.fillRect(x*32 + (y%2)*16 + 1, y*16+1, 30, 14);
+  }
+});
+const metal = surface(g => {
+  for (let x = 0; x < 256; x += 16) {
+    const r = g.createLinearGradient(x,0,x+16,0);
+    r.addColorStop(0,"#8d949b"); r.addColorStop(.45,"#f2f4f6"); r.addColorStop(1,"#8d949b");
+    g.fillStyle = r; g.fillRect(x,0,16,256);
+  }
+});
+// colour used in the model -> [picture, size of one tile in map units, tint]
+const SKIN = {
+  0x4f7a3a:[grass,26], 0x3c3f45:[asphalt,20,0xaaaaaa], 0x4a4e55:[asphalt,20],
+  0x8f4a40:[paving,12], 0xa4553f:[paving,12], 0xb5705c:[soil,14],
+  0xb9bcc0:[metal,10], 0xaeb4ba:[metal,10], 0x6f7f8c:[metal,10,0x9aaabb], 0xd9b24a:[metal,6,0xe0b64a]
+};
+scene.traverse(o => {
+  if (!o.isMesh) return;
+  const m = o.material, skin = SKIN[m.color.getHex()], p = o.geometry.parameters || {};
+  if (skin && !m.map) {
+    const [img, size, tint] = skin, t = new THREE.CanvasTexture(img);
+    t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = maxAni;
+    t.repeat.set(Math.max(1,(p.width || 30)/size), Math.max(1,(p.depth || 20)/size));
+    m.map = t; m.color.setHex(tint || 0xffffff); m.needsUpdate = true;
+  } else if (m.map) m.map.anisotropy = maxAni;
+  o.castShadow = !m.transparent && !m.isMeshBasicMaterial;
+  o.receiveShadow = true;
+});
+// one low sun; shadows are calculated once so phones stay fast
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.shadowMap.autoUpdate = false;
+renderer.shadowMap.needsUpdate = true;
+sun.position.set(170,190,150); sun.intensity = .8; sun.castShadow = true;
+sun.shadow.mapSize.set(2048,2048);
+Object.assign(sun.shadow.camera, {left:-280, right:280, top:280, bottom:-280, near:1, far:700});
+sun.shadow.camera.updateProjectionMatrix();
+sun.shadow.bias = -.0006; sun.shadow.normalBias = .4;
+scene.fog = new THREE.Fog(0xe6edf3, 450, 1100);
+
 let routeGroup = new THREE.Group(); scene.add(routeGroup);
 const ball = color => { const o = new THREE.Mesh(new THREE.SphereGeometry(2.4,20,14), new THREE.MeshBasicMaterial({color, depthTest:false})); o.renderOrder = 3; scene.add(o); return o; };
 const me = ball(0x0066ff), bad = ball(0xd00020);
@@ -542,7 +606,7 @@ let theta = 0, phi = 1.2, radius = 320;
 const look = new THREE.Vector3(0,12,35), fingers = new Map();
 function frame() {
   const w = cv.clientWidth, h = cv.clientHeight;
-  renderer.setPixelRatio(devicePixelRatio || 1); renderer.setSize(w,h,false);
+  renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2)); renderer.setSize(w,h,false);
   cam.aspect = w/h; cam.updateProjectionMatrix();
   cam.position.set(look.x + radius*Math.sin(phi)*Math.sin(theta), look.y + radius*Math.cos(phi), look.z + radius*Math.sin(phi)*Math.cos(theta));
   cam.lookAt(look); renderer.render(scene,cam);
@@ -598,6 +662,8 @@ let seeThrough = false;
 $("inside").onclick = () => {
   seeThrough = !seeThrough;
   for (const m of walls) { m.transparent = seeThrough; m.opacity = seeThrough ? .15 : 1; m.depthWrite = !seeThrough; m.needsUpdate = true; }
+  scene.traverse(o => { if (o.isMesh && walls.includes(o.material)) o.castShadow = !seeThrough; });
+  renderer.shadowMap.needsUpdate = true;
   $("inside").textContent = seeThrough ? L("ህንጻዎችን ሙላ", "Solid buildings") : L("ውስጡን አሳይ", "See inside");
 };
 $("zoom").onclick = () => {
