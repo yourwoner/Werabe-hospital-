@@ -40,6 +40,39 @@ small{display:block;opacity:.75}
 #ask[hidden]{display:none}
 #ask input{flex:none;font-size:1.6rem;text-align:center}
 </style>
+<meta name="theme-color" content="#e85d00">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+Ethiopic:wght@400;600;700&display=swap">
+<style>
+:root{--bg:#fff7f0;--card:#fff;--ink:#14100d;--line:#f0ddcc;--teal:#ff7a00;--shadow:0 10px 30px rgba(120,60,0,.14)}
+@media (prefers-color-scheme:dark){:root{--bg:#0c0a09;--card:#1a1512;--ink:#fff7f0;--line:#35291f;--shadow:0 10px 30px rgba(0,0,0,.5)}}
+body{font-family:"Noto Sans Ethiopic",system-ui,sans-serif;background:radial-gradient(130% 45% at 50% 0,rgba(255,122,0,.18),transparent),var(--bg);min-height:100vh}
+main{padding:14px 14px 28px}
+header{display:flex;align-items:center;gap:10px;background:linear-gradient(135deg,#ff8c1a,#e85d00);color:#fff;border-radius:22px;padding:20px 16px 44px;box-shadow:var(--shadow)}
+header h1{flex:1;margin:0;font-size:1.25rem;line-height:1.35}
+header select{flex:none;min-width:0;padding:8px 10px;border:0;border-radius:99px;background:#fff;color:#14100d;font-size:.9rem}
+#search{margin:-28px 10px 10px;background:var(--card);border-radius:18px;padding:12px;box-shadow:var(--shadow);position:relative}
+#search input{flex:1 0 100%;font-size:1.3rem;text-align:center;border:2px solid var(--line);border-radius:14px}
+#search input:focus{outline:0;border-color:var(--teal)}
+button{border-radius:14px;border:1px solid var(--line);font-weight:600;transition:transform .1s}
+button:active{transform:scale(.96)}
+#search button{flex:1}
+button.main{background:linear-gradient(135deg,#ff9a2e,#f26500);border:0;color:#14100d;box-shadow:0 6px 16px rgba(242,101,0,.35)}
+#camera{background:#14100d;color:#fff;border:0}
+#msg{border:0;border-radius:16px;box-shadow:var(--shadow);border-left:6px solid var(--teal);font-size:1.1rem;padding:16px}
+#msg.bad{border-left-color:var(--bad)}
+canvas#map{height:58vh;min-height:380px;border:0;border-radius:22px;box-shadow:var(--shadow);background:linear-gradient(#bfe0ff,#fff1e4)}
+#full{border:0;border-radius:99px;padding:8px 14px;box-shadow:var(--shadow)}
+#view ~ .row button{flex:1;background:var(--card)}
+#help{text-align:center;font-size:.85rem;padding:0 8px}
+#artext{margin:12px;border-radius:18px;background:rgba(20,16,13,.82);border-bottom:4px solid #ff7a00}
+#arbar{justify-content:center;padding-bottom:20px}
+#arbar button{background:rgba(20,16,13,.82);color:#fff;border:0;border-radius:99px;padding:13px 20px}
+#arbar #next{background:#ff7a00;color:#14100d}
+#ar #view{position:absolute;right:12px;bottom:92px;width:42%;z-index:2}
+#ar #view canvas#map{height:150px;min-height:0;border:2px solid #fff;border-radius:16px;touch-action:none}
+#ar #full{display:none}
+#ask h2{margin:0}
+</style>
 </head>
 <body>
 <div id="gate" hidden><p id="why">Checking that you are at the hospital...</p></div>
@@ -61,9 +94,8 @@ small{display:block;opacity:.75}
   <p id="askerr"></p>
 </div>
 <main>
-<h1 id="title">Werabe Hospital Wayfinder</h1>
-<div class="row"><select id="lang" aria-label="Language"><option value="en">English</option><option value="am">አማርኛ</option></select></div>
-<div class="row">
+<header><h1 id="title">Werabe Hospital Wayfinder</h1><select id="lang" aria-label="Language"><option value="en">English</option><option value="am">አማርኛ</option></select></header>
+<div class="row" id="search">
   <input id="room" inputmode="numeric" placeholder="Room number, e.g. 63">
   <button class="main" id="go">Show route</button>
   <button id="camera">Camera guide</button>
@@ -369,6 +401,7 @@ const ball = color => { const o = new THREE.Mesh(new THREE.SphereGeometry(2.4,20
 const me = ball(0x0066ff), bad = ball(0xd00020);
 let tag = null;
 function draw() {
+  if (pos && radius < 200) look.copy(at(pos));
   scene.remove(routeGroup); routeGroup = new THREE.Group(); scene.add(routeGroup);
   for (let i = 1; i < path.length; i++) {
     const a = at(NODES[path[i-1]],2), b = at(NODES[path[i]],2);
@@ -481,7 +514,7 @@ $("sensor").onclick = async () => {
 };
 
 /* ----- location lock: works only at the hospital ----- */
-let stream = null;
+let stream = null, viewHome = null;
 const LOCATION_LOCK = false;  // false = works from anywhere
 const HOSPITAL = {lat:7.8383101, lng:38.1850759, radius:900};  // meters
 const metersTo = c => Math.hypot(c.latitude-HOSPITAL.lat, (c.longitude-HOSPITAL.lng)*Math.cos(HOSPITAL.lat*Math.PI/180)) * 111320;
@@ -511,6 +544,7 @@ function stopCamera() {
   if (stream) stream.getTracks().forEach(t => t.stop());
   stream = null;
   $("ar").hidden = true;
+  if (viewHome) { viewHome.before($("view")); radius = 320; look.set(0,12,35); }
 }
 // draws the route ahead as a line on the floor: straight part, then the turn
 function drawPath(facing) {
@@ -593,6 +627,10 @@ $("camera").onclick = async () => {
   } catch (e) { return say("የካሜራ ፈቃድ አልተሰጠም።", "Camera permission was not allowed.", true); }
   $("video").srcObject = stream;
   $("ar").hidden = false;
+  setFull(false);
+  if (!viewHome) viewHome = $("view").nextElementSibling;
+  $("ar").append($("view"));
+  radius = 110; look.copy(at(pos)); draw();
   addEventListener("deviceorientationabsolute", onCompass);
   addEventListener("deviceorientation", onCompass);
   guide();
