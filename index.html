@@ -498,15 +498,6 @@ for (const x of [101,135]) {
   for (let z = 196; z <= 264; z += 4) solid(.5,2.4,.5, x + (x < 118 ? -5.5 : 5.5), 1.2, z, 0xf4f1ea);
   solid(.3,.3,70, x + (x < 118 ? -5.5 : 5.5), 2.3, 230, 0xf4f1ea);
 }
-const banner = tex(1024,190, g => {
-  g.fillStyle = "#fff"; g.fillRect(0,0,1024,190);
-  g.fillStyle = "#1d3f8f"; g.textAlign = "center";
-  g.font = "700 44px system-ui"; g.fillText("በፌዴራል ጤና ጥበቃ ሚኒስቴር",512,52,990);
-  g.fillText("የወራቤ ኮምፕሬሄንሲቭ ስፔሻላይዝድ ሆስፒታል",512,112,990);
-  g.fillStyle = "#111"; g.font = "700 34px system-ui"; g.fillText("Federal Ministry Of Health Worabe Comprehensive Specialized Hospital",512,168,990);
-});
-for (const x of [101,135]) solid(1.2,17,1.2, x,8.5,262, 0x8d9299);
-panel(banner, 34,6.3, 118,15,262.7);
 for (const x of [58,74,94,142,164,186]) pine(x,151);
 car(148,170,0xf4f4f4); car(156,170,0xb9bec5); car(164,170,0x6fa8d8); car(80,170,0x1f5fbf); car(70,170,0xf4f4f4);
 for (const x of [96,140]) for (const z of [150,190]) { solid(.5,13,.5, x,6.5,z, 0x777d85); solid(2.4,.6,1, x,13.2,z, 0xf4f1ea); }
@@ -606,17 +597,51 @@ for (const x of [230,266]) solid(1.6,1.8,32, x,.9,45, 0xc9bd1f);
 for (let i = 0; i < 40; i++) clump(234+(i*13)%29, .5, 32+(i*7)%26, .7, i);
 for (let i = 0; i < 30; i++) solid(.8,.8,.8, 234+(i*11)%29, .9, 33+(i*17)%25, i%3 ? 0xc8252c : 0xffffff);
 // white railings at the front gate
-for (const [a,b] of [[30,101],[135,206]]) fence(a,264, b,264);
+for (const [a,b] of [[30,67],[169,206],[91,99],[137,145]]) fence(a,264, b,264);
 
-/* ----- guard houses on both sides of the main gate ----- */
-for (const [x,door] of [[93,1],[143,-1]]) {
-  solid(9,7,8, x,3.5,258, 0xeadfb8);                       // walls
-  solid(9.3,1.2,8.3, x,.6,258, 0xe8761f);                  // orange base
-  gable(11,10, x,7,258, "#c4654a", 2.8);                   // roof
-  solid(.3,4.5,2.4, x+door*4.6, 2.3,258, 0x5a3426);        // door faces the road
-  solid(4,2.4,.3, x,4.3,262.1, 0x26394d);                  // front window
-  solid(4.4,.3,.5, x,3,262.2, 0xffffff);                   // sill
+/* ----- main gate as in the photo: two guard towers, stone pillars, name arch ----- */
+const arched = tex(64,128, g => {
+  g.fillStyle = "#fff"; g.beginPath(); g.moveTo(2,126); g.lineTo(2,34); g.arc(32,34,30,Math.PI,0); g.lineTo(62,126); g.fill();
+  g.fillStyle = "#3a4f66"; g.beginPath(); g.moveTo(9,119); g.lineTo(9,36); g.arc(32,36,23,Math.PI,0); g.lineTo(55,119); g.fill();
+  g.fillStyle = "#fff"; g.fillRect(30,12,4,107); g.fillRect(9,60,46,4); g.fillRect(9,90,46,4);
+});
+function arch(x,y,z) {
+  const m = new THREE.MeshBasicMaterial({map:arched, transparent:true}); walls.push(m);
+  const o = new THREE.Mesh(new THREE.PlaneGeometry(4.5,9), m); o.position.set(x-118,y,z-60); scene.add(o);
 }
+for (const x of [79,157]) {
+  wall(19,13,14, x,6.5,264, 0xe6d3a3);                              // ground floor
+  wall(24,1,19, x,13.5,264, 0xd9c794);                              // balcony floor
+  wall(13,15,11, x,21.5,264, 0xe6d3a3);                             // upper room
+  wall(14.4,.8,12.4, x,29.4,264, 0xc9b684);                         // roof
+  for (const z of [254.7,273.3]) fence2(x-12,z,x+12,z);
+  for (const e of [-11.8,11.8]) fence2(x+e,254.7,x+e,273.3);
+  arch(x,18,269.7);
+  solid(9,4.4,.3, x,7,271.1, 0x3a4a5e);                             // ground floor window
+  for (let i = -4; i <= 4; i += 1.6) solid(.2,4.4,.2, x+i,7,271.35, 0xffffff);
+}
+function fence2(x1,z1,x2,z2) {                                      // balcony railing
+  const len = Math.hypot(x2-x1,z2-z1), turn = Math.atan2(x2-x1,z2-z1);
+  solid(.3,.3,len, (x1+x2)/2,17.2,(z1+z2)/2, 0xffffff).rotation.y = turn;
+  for (let d = 0; d <= len; d += 1.5) solid(.25,3.4,.25, x1+(x2-x1)*d/len, 15.7, z1+(z2-z1)*d/len, 0xffffff);
+}
+for (const x of [101,135]) { solid(4,12,4, x,6,262, 0x8f8a78); solid(4.8,.8,4.8, x,12.4,262, 0x6f6a5c); }
+const curved = tex(1024,1024, g => {
+  g.fillStyle = "#f4f6f8"; g.fillRect(0,0,1024,1024);
+  g.fillStyle = "#1d3f8f"; g.textAlign = "center"; g.textBaseline = "middle";
+  for (const [text,r] of [["የወራቤ ኮምፕሬሄንሲቭ ስፔሻላይዝድ ሆስፒታል",493],["WORABE COMPREHENSIVE SPECIALIZED HOSPITAL",458]]) {
+    g.font = "700 29px system-ui";
+    let a = -Math.PI/2 - g.measureText(text).width/r/2;
+    for (const ch of text) {
+      const step = g.measureText(ch).width/r;
+      a += step/2;
+      g.save(); g.translate(512+r*Math.cos(a), 512+r*Math.sin(a)); g.rotate(a+Math.PI/2); g.fillText(ch,0,0); g.restore();
+      a += step/2;
+    }
+  }
+});
+const nameArch = new THREE.Mesh(new THREE.RingGeometry(15.4,18.4,64,1,0,Math.PI), new THREE.MeshBasicMaterial({map:curved, side:THREE.DoubleSide}));
+nameArch.position.set(0,12.8,202); scene.add(nameArch);
 
 /* ----- realism: surface textures, sun shadows, haze ----- */
 const maxAni = renderer.capabilities.getMaxAnisotropy();
