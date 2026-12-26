@@ -205,6 +205,8 @@ function start() {
   const n = $("room").value.trim();
   if (!ROOMS[n]) { say("ክፍሉ አልተገኘም። ቁጥሩን ያረጋግጡ።", "Room not found. Check the number.", true); return; }
   target = n;
+  lastSaid = "";
+  if ($("start").value === "me") { path = []; pos = null; draw(); return startFromMe(); }
   path = shortest($("start").value, "r"+n);
   path = simplify(path);
   pos = {...NODES[path[0]], i:0};
@@ -438,16 +440,10 @@ $("walk").onclick = () => advance(8);
 $("voice").onclick = () => { voice = !voice; $("voice").textContent = L("ድምጽ፦ " + (voice ? "በርቷል" : "ጠፍቷል"), "Voice: " + (voice ? "on" : "off")); };
 
 $("gps").onclick = () => {
-  if (!navigator.geolocation) return say("ሎኬሽን አይገኝም። የገቡበትን በር ይምረጡ።", "Location is not available. Choose your entrance.", true);
-  navigator.geolocation.getCurrentPosition(({coords}) => {
-    const known = Object.entries(ENTRANCES).filter(([,v]) => v.gps);
-    if (!known.length) return say("የበሮቹ ቦታ ገና አልተሞላም። የገቡበትን በር ይምረጡ።", "Entrance coordinates are not set yet. Choose your entrance.");
-    const far = g => Math.hypot(g.lat-coords.latitude, g.lng-coords.longitude);
-    known.sort((a,b) => far(a[1].gps) - far(b[1].gps));
-    $("start").value = known[0][0];
-    say("ቅርብ ያለው በር፦ " + known[0][1].am, "Nearest entrance: " + known[0][1].name);
-  }, () => say("የሎኬሽን ፈቃድ አልተሳካም። በር ይምረጡ።", "Location permission failed. Choose your entrance.", true), {enableHighAccuracy:true});
+  $("start").value = "me";
+  if (ROOMS[$("room").value.trim()]) start(); else startFromMeHint();
 };
+const startFromMeHint = () => say("የክፍል ቁጥር ያስገቡ።", "Enter a room number.");
 
 let lastStep = 0, counting = false;
 function onMotion(e) {
@@ -537,6 +533,80 @@ $("align").onclick = () => {
   $("align").textContent = L("ኮምፓስ ተስተካክሏል", "Compass set");
 };
 
+/* ----- start from where you are (GPS) ----- */
+// GPS of the two doors on this map. Open the site with #setup to measure them,
+// then put the numbers here so every phone can use them.
+const GEO = { main:null, side:null };   // e.g. main:{lat:7.838, lng:38.185}
+try { Object.assign(GEO, JSON.parse(localStorage.getItem("geo") || "{}")); } catch (e) {}
+let fix = null, lastSaid = "";
+
+// turn a GPS reading into a point on the map, using the two measured doors
+function toMap(g) {
+  const k = 111320, cos = Math.cos(GEO.main.lat*Math.PI/180);
+  const meters = p => [(p.lng-GEO.main.lng)*k*cos, (p.lat-GEO.main.lat)*k];
+  const [bx,by] = meters(GEO.side), [px,py] = meters(g);
+  const mx = NODES.side.x-NODES.main.x, my = NODES.main.y-NODES.side.y;
+  const d = bx*bx+by*by;
+  const re = (mx*bx+my*by)/d, im = (my*bx-mx*by)/d;
+  return {x: NODES.main.x + re*px - im*py, y: NODES.main.y - (im*px + re*py), f:0};
+}
+
+// join your position to the closest ground-floor path, then find the route
+function routeFrom(p, room) {
+  let best = null;
+  for (const [a,b] of EDGES) {
+    const A = NODES[a], B = NODES[b];
+    if (a === "me" || b === "me" || A.f || B.f) continue;
+    const vx = B.x-A.x, vy = B.y-A.y, len = vx*vx+vy*vy;
+    if (!len) continue;
+    const t = Math.max(0, Math.min(1, ((p.x-A.x)*vx + (p.y-A.y)*vy)/len));
+    const q = {x:A.x+t*vx, y:A.y+t*vy, f:0}, d = Math.hypot(p.x-q.x, p.y-q.y);
+    if (!best || d < best.d) best = {a, b, q, d};
+  }
+  NODES.me = p; NODES.near = best.q;
+  const n = EDGES.length;
+  EDGES.push(["me","near"], ["near",best.a], ["near",best.b]);
+  const keys = simplify(shortest("me", "r"+room));
+  EDGES.length = n;
+  return keys;
+}
+
+function startFromMe() {
+  if (!GEO.main || !GEO.side) return say("ቦታዎ ገና አልተለካም። መነሻ በር ይምረጡ።", "GPS setup is not done yet. Choose an entrance.", true);
+  if (!fix) return say("ሎኬሽንዎን እየፈለግኩ ነው።", "Finding your location...");
+  if (fix.accuracy > 60) return say("ሎኬሽኑ ደካማ ነው። ወደ ውጭ ይውጡ።", "GPS signal is weak. Step outside or choose an entrance.", true);
+  path = routeFrom(toMap({lat:fix.latitude, lng:fix.longitude}), target);
+  pos = {...NODES[path[0]], i:0};
+  wrong = null;
+  const words = instruction(), kind = words[1].replace(/\d+/g, "");
+  if (kind !== lastSaid) { lastSaid = kind; say(...words); }
+  else $("msg").textContent = L(words[0], words[1]);
+  draw();
+}
+
+// GPS has no floor: once you are at the stairs, stop moving the start point
+const nearStairs = () => path.some((k,i) => i >= pos.i && path[i+1] && NODES[k].f !== NODES[path[i+1]].f && dist(pos,NODES[k]) < 12);
+if (navigator.geolocation) navigator.geolocation.watchPosition(({coords}) => {
+  fix = coords;
+  if ($("start").value === "me" && target && !(path.length && (pos.f > 0 || nearStairs()))) startFromMe();
+}, () => {}, {enableHighAccuracy:true});
+
+$("start").add(new Option("Start at: my location", "me"), 0);
+$("start").value = GEO.main && GEO.side ? "me" : "main";
+
+if (location.hash === "#setup") {
+  const panel = document.createElement("div");
+  panel.innerHTML = '<p>Stand outside each door, wait 20 seconds, then tap its button.</p><div class="row"><button>I am at the main door</button><button>I am at the emergency door</button></div><p></p>';
+  $("msg").before(panel);
+  const out = panel.querySelectorAll("p")[1];
+  panel.querySelectorAll("button").forEach((button,i) => button.onclick = () => {
+    if (!fix || fix.accuracy > 30) return void (out.textContent = "GPS not accurate enough yet (" + (fix ? Math.round(fix.accuracy) + " m" : "no signal") + "). Wait and try again.");
+    GEO[i ? "side" : "main"] = {lat:+fix.latitude.toFixed(6), lng:+fix.longitude.toFixed(6)};
+    try { localStorage.setItem("geo", JSON.stringify(GEO)); } catch (e) {}
+    out.textContent = "Saved. Send these numbers: " + JSON.stringify(GEO);
+  });
+}
+
 function setFull(on) {
   $("view").classList.toggle("full", on);
   $("full").textContent = on ? L("ዝጋ", "Exit") : L("ሙሉ ስክሪን", "Full screen");
@@ -553,7 +623,7 @@ const LABELS = {
 function applyLang() {
   for (const [id,[am,en]] of Object.entries(LABELS)) $(id).textContent = L(am,en);
   $("room").placeholder = L("የክፍል ቁጥር፣ ለምሳሌ 63", "Room number, e.g. 63");
-  [...$("start").options].forEach(o => o.text = L("መነሻ፦ " + ENTRANCES[o.value].am, "Start at: " + ENTRANCES[o.value].name));
+  [...$("start").options].forEach(o => o.text = o.value === "me" ? L("መነሻ፦ ያለሁበት ቦታ", "Start at: my location") : L("መነሻ፦ " + ENTRANCES[o.value].am, "Start at: " + ENTRANCES[o.value].name));
   $("voice").textContent = L("ድምጽ፦ " + (voice ? "በርቷል" : "ጠፍቷል"), "Voice: " + (voice ? "on" : "off"));
   $("inside").textContent = seeThrough ? L("ህንጻዎችን ሙላ", "Solid buildings") : L("ውስጡን አሳይ", "See inside");
   $("msg").textContent = lastMsg ? (lastMsg[2] ? "✕ " : "") + L(lastMsg[0], lastMsg[1]) : L("የክፍል ቁጥር ያስገቡ።", "Enter a room number to begin.");
