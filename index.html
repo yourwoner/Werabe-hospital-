@@ -471,7 +471,7 @@ $("sensor").onclick = async () => {
 /* ----- location lock: works only at the hospital ----- */
 let stream = null;
 const LOCATION_LOCK = true;  // works only at the hospital; false = test anywhere
-const HOSPITAL = {lat:7.8383101, lng:38.1850759, radius:400};  // meters
+const HOSPITAL = {lat:7.8383101, lng:38.1850759, radius:900};  // meters
 const metersTo = c => Math.hypot(c.latitude-HOSPITAL.lat, (c.longitude-HOSPITAL.lng)*Math.cos(HOSPITAL.lat*Math.PI/180)) * 111320;
 if (LOCATION_LOCK) {
   const gate = $("gate"), why = $("why");
