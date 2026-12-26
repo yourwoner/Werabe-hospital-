@@ -761,14 +761,16 @@ cv.onpointermove = e => {
   p.x = e.clientX; p.y = e.clientY;
 };
 cv.onpointerup = e => {
-  if (!moved && fingers.size === 1 && pos) {   // tap: test a wrong turn
+  if (!moved && fingers.size === 1 && target) {   // tap: "I am here"
     const r = cv.getBoundingClientRect(), ray = new THREE.Raycaster();
     ray.setFromCamera({x:(e.clientX-r.left)/r.width*2-1, y:-(e.clientY-r.top)/r.height*2+1}, cam);
-    const hit = ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0,1,0), -(pos.f*10+1)), new THREE.Vector3());
+    const hit = ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0,1,0), -1), new THREE.Vector3());
     if (hit) {
-      const p = {x:hit.x+118, y:hit.z+60, f:pos.f};
-      if (offRoute(p)) { wrong = p; say("ተሳስተዋል። ወደ ብርቱካናማው መስመር ይመለሱ።", "Wrong way. Go back to the orange line.", true); }
-      else { wrong = null; say("በትክክለኛው መንገድ ላይ ነዎት።", "You are on the route."); }
+      here = null; $("start").value = "";         // your tap replaces GPS
+      path = routeFrom({x:hit.x+118, y:hit.z+60, f:0}, target);
+      pos = {...NODES[path[0]], i:0};
+      wrong = null;
+      say(...instruction());
       draw();
     }
   }
@@ -1030,7 +1032,7 @@ function startFromMe() {
   if (!GEO.main || !GEO.side) {   // doors not measured yet: start at the main door
     path = simplify(shortest("main", "r"+target));
     pos = {...NODES[path[0]], i:0};
-    say("ከዋናው በር ይጀምሩ።", "Start from the main entrance."); return draw();
+    say("ያሉበትን ቦታ ካርታው ላይ ይንኩ። (አሁን ከዋናው በር ያሳያል)", "Tap the map where you are standing. (Now showing from the main entrance)"); return draw();
   }
   if (fix.accuracy > 60) return path.length ? undefined : fromMain("ሎኬሽኑ ደካማ ነው። ከዋናው በር ይጀምሩ።", "GPS signal is weak. Start from the main entrance.");
   path = routeFrom(toMap({lat:fix.latitude, lng:fix.longitude}), target);
@@ -1078,7 +1080,7 @@ const LABELS = {
   align:["መንገዱን እያየሁ ነው","I am facing the path"], next:["ደርሻለሁ","I reached it"], close:["ዝጋ","Close"],
   enter:["ወደ ክፍሉ ግባ","Go inside the room"], inclose:["ውጣ","Leave room"],
   change:["ክፍል ቀይር","Change room"],
-  help:["ይህ ናሙና ነው፣ ትክክለኛው የሆስፒታሉ ፕላን አይደለም። በአንድ ጣት ያዙሩ፣ በሁለት ጣት ያቅርቡ። የተሳሳተ መንገድ ለመሞከር ካርታውን ይንኩ።","Sample layout, not the real hospital. One finger rotates, two fingers zoom and move. Tap the map to test a wrong turn."]
+  help:["ይህ ናሙና ነው፣ ትክክለኛው የሆስፒታሉ ፕላን አይደለም። በአንድ ጣት ያዙሩ፣ በሁለት ጣት ያቅርቡ። የተሳሳተ መንገድ ለመሞከር ካርታውን ይንኩ።","Sample layout, not the real hospital. One finger rotates, two fingers zoom and move. Tap the map where you are standing."]
 };
 function applyLang() {
   for (const [id,[am,en]] of Object.entries(LABELS)) $(id).textContent = L(am,en);
