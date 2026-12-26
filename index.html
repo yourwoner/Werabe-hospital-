@@ -72,6 +72,11 @@ canvas#map{height:58vh;min-height:380px;border:0;border-radius:22px;box-shadow:v
 #ar #view canvas#map{height:150px;min-height:0;border:2px solid #fff;border-radius:16px;touch-action:none}
 #ar #full{display:none}
 #ask h2{margin:0}
+#inroom{position:fixed;inset:0;z-index:10;background:#000}
+#inroom[hidden]{display:none}
+#inroom canvas{width:100%;height:100%;border:0;border-radius:0;box-shadow:none;touch-action:none}
+#inname{position:absolute;top:12px;left:12px;right:12px;padding:12px;border-radius:14px;background:rgba(20,16,13,.82);color:#fff;text-align:center;font-weight:700}
+#inbar{position:absolute;left:12px;right:12px;bottom:20px;display:flex;gap:8px;justify-content:center}
 </style>
 </head>
 <body>
@@ -93,6 +98,9 @@ canvas#map{height:58vh;min-height:380px;border:0;border-radius:22px;box-shadow:v
   <button class="main" id="askgo"></button>
   <p id="askerr"></p>
 </div>
+<div id="inroom" hidden><canvas id="incanvas"></canvas><div id="inname"></div>
+  <div id="inbar"><button id="infwd">▲</button><button id="inback">▼</button><button class="main" id="inclose"></button></div>
+</div>
 <main>
 <header><h1 id="title">Werabe Hospital Wayfinder</h1><select id="lang" aria-label="Language"><option value="en">English</option><option value="am">አማርኛ</option></select></header>
 <div class="row" id="search">
@@ -110,7 +118,7 @@ canvas#map{height:58vh;min-height:380px;border:0;border-radius:22px;box-shadow:v
 <div class="row" style="margin-top:8px">
   <button id="walk">Walk one step</button>
   <button id="sensor">Count my steps</button>
-  <button id="voice">Voice: on</button>
+  <button class="main" id="enter">Go inside the room</button>
   <button id="inside">See inside</button>
   <button id="zoom">Zoom in / out</button>
 </div>
@@ -158,7 +166,7 @@ for (const [n,r] of Object.entries(ROOMS)) {
 }
 for (const [k,v] of Object.entries(ENTRANCES)) $("start").add(new Option("Start at: "+v.name, k));
 
-let path = [], target = null, pos = null, wrong = null, voice = true;
+let path = [], target = null, pos = null, wrong = null;
 
 const dist = (p,q) => Math.hypot(p.x-q.x, p.y-q.y) + Math.abs(p.f-q.f)*15;
 
@@ -181,38 +189,10 @@ function shortest(from, to) {
   return out;
 }
 
-// your recorded Amharic clips, loaded from the audio folder
-const CLIPS = {}, player = new Audio();
-const CLIP_WORDS = {wrong:"ተሳስተዋል", onroute:"በትክክለኛው", notfound:"አልተገኘም", arrived:"ደርሰዋል", up:"ይውጡ", down:"ይውረዱ", right:"ቀኝ", left:"ግራ", straight:"ቀጥ"};
-for (const key of Object.keys(CLIP_WORDS)) (async () => {
-  for (const ext of ["webm","m4a","mp3"]) {
-    try {
-      const res = await fetch("audio/" + key + "." + ext);
-      if (res.ok) { CLIPS[key] = URL.createObjectURL(await res.blob()); return; }
-    } catch (e) {}
-  }
-})();
-
 function say(text, en, bad) {
   lastMsg = [text, en, bad];
   $("msg").textContent = (bad ? "✕ " : "") + L(text, en);
   $("msg").className = bad ? "bad" : "";
-  player.pause();
-  const key = Object.keys(CLIP_WORDS).find(k => text.includes(CLIP_WORDS[k]));
-  if (voice && CLIPS[key]) {
-    if (window.speechSynthesis) speechSynthesis.cancel();
-    player.src = CLIPS[key];
-    player.play().catch(() => {});
-  } else if (voice && window.speechSynthesis) {
-    speechSynthesis.cancel();
-    const u = new SpeechSynthesisUtterance(text);
-    u.lang = "am-ET";
-    const all = speechSynthesis.getVoices();
-    const am = all.find(v => v.lang.toLowerCase().startsWith("am"));
-    if (am) u.voice = am;
-    else if (all.length) $("note").textContent = "This phone or browser has no Amharic voice.";
-    speechSynthesis.speak(u);
-  }
 }
 
 function instruction() {
@@ -643,6 +623,14 @@ const curved = tex(1024,1024, g => {
 const nameArch = new THREE.Mesh(new THREE.RingGeometry(15.4,18.4,64,1,0,Math.PI), new THREE.MeshBasicMaterial({map:curved, side:THREE.DoubleSide}));
 nameArch.position.set(0,12.8,202); scene.add(nameArch);
 
+BLOCKS.forEach(k => {
+  const cz = k.y+k.d/2, side = k.x+k.w/2 < 118 ? 1 : -1, x = side > 0 ? k.x+k.w : k.x;
+  solid(.3,7,5.6, x+side*.15,3.5,cz, 0xffffff);                 // frame
+  for (const z of [-1.25,1.25]) solid(.3,6,2.3, x+side*.35,3,cz+z, 0x6b3f24);
+  for (const z of [-.35,.35]) solid(.3,.5,.2, x+side*.55,3,cz+z, 0xd9b24a);
+  solid(3,.4,7, x+side*1.5,7.4,cz, 0xc4453b);                   // canopy
+});
+
 /* ----- realism: surface textures, sun shadows, haze ----- */
 const maxAni = renderer.capabilities.getMaxAnisotropy();
 function surface(paint) {
@@ -793,8 +781,6 @@ $("zoom").onclick = () => {
 };
 $("room").onkeydown = e => { if (e.key === "Enter") start(); };
 $("walk").onclick = () => advance(8);
-$("voice").onclick = () => { voice = !voice; $("voice").textContent = L("ድምጽ፦ " + (voice ? "በርቷል" : "ጠፍቷል"), "Voice: " + (voice ? "on" : "off")); };
-
 $("gps").onclick = () => {
   $("start").value = "me";
   if (ROOMS[$("room").value.trim()]) start(); else startFromMeHint();
@@ -1064,13 +1050,13 @@ const LABELS = {
   camera:["የካሜራ መመሪያ","Camera guide"], gps:["ሎኬሽኔን ተጠቀም","Use my location"],
   walk:["አንድ እርምጃ","Walk one step"], sensor:["እርምጃ ቁጠር","Count my steps"], zoom:["አቅርብ / አርቅ","Zoom in / out"],
   align:["መንገዱን እያየሁ ነው","I am facing the path"], next:["ደርሻለሁ","I reached it"], close:["ዝጋ","Close"],
+  enter:["ወደ ክፍሉ ግባ","Go inside the room"], inclose:["ውጣ","Leave room"],
   help:["ይህ ናሙና ነው፣ ትክክለኛው የሆስፒታሉ ፕላን አይደለም። በአንድ ጣት ያዙሩ፣ በሁለት ጣት ያቅርቡ። የተሳሳተ መንገድ ለመሞከር ካርታውን ይንኩ።","Sample layout, not the real hospital. One finger rotates, two fingers zoom and move. Tap the map to test a wrong turn."]
 };
 function applyLang() {
   for (const [id,[am,en]] of Object.entries(LABELS)) $(id).textContent = L(am,en);
   $("room").placeholder = L("የክፍል ቁጥር፣ ለምሳሌ 63", "Room number, e.g. 63");
   [...$("start").options].forEach(o => o.text = o.value === "me" ? L("መነሻ፦ ያለሁበት ቦታ", "Start at: my location") : L("መነሻ፦ " + ENTRANCES[o.value].am, "Start at: " + ENTRANCES[o.value].name));
-  $("voice").textContent = L("ድምጽ፦ " + (voice ? "በርቷል" : "ጠፍቷል"), "Voice: " + (voice ? "on" : "off"));
   $("inside").textContent = seeThrough ? L("ህንጻዎችን ሙላ", "Solid buildings") : L("ውስጡን አሳይ", "See inside");
   $("msg").textContent = lastMsg ? (lastMsg[2] ? "✕ " : "") + L(lastMsg[0], lastMsg[1]) : L("የክፍል ቁጥር ያስገቡ።", "Enter a room number to begin.");
   setFull($("view").classList.contains("full"));
@@ -1147,6 +1133,111 @@ if (location.search && scanned(location.href)) askRoom();
 
 draw();
 frame();
+
+/* ----- inside a room (sample furniture) ----- */
+let inR = null, inCam, inScene, door, yaw = 0, pitch = -.12, open = 0;
+function buildRoom(kind) {
+  inScene = new THREE.Scene();
+  inScene.background = new THREE.Color(0xbfd8ea);
+  inScene.add(new THREE.HemisphereLight(0xffffff, 0x777066, .8));
+  const lamp = new THREE.PointLight(0xfff4e0, .45, 20); lamp.position.set(0,2.8,0); inScene.add(lamp);
+  const put = (w,h,d,x,y,z,color,parent=inScene) => {
+    const o = new THREE.Mesh(new THREE.BoxGeometry(w,h,d), new THREE.MeshLambertMaterial({color}));
+    o.position.set(x,y,z); parent.add(o); return o;
+  };
+  for (let x = -4; x < 4; x++) for (let z = -4; z < 15; z++) put(.99,.1,.99, x+.5,-.05,z+.5, (x+z)%2 ? 0xd9d4c9 : 0xc9c2b4);
+  put(8,3.2,.2, 0,1.6,-4, 0xe9f0ee); put(.2,3.2,8, -4,1.6,0, 0xdde8e6); put(.2,3.2,8, 4,1.6,0, 0xdde8e6);
+  put(8,.1,8, 0,3.25,0, 0xf6f6f2); put(1.6,.05,.5, 0,3.18,0, 0xffffff);
+  put(3.3,3.2,.2, -2.35,1.6,4, 0xf0e8d8); put(3.3,3.2,.2, 2.35,1.6,4, 0xf0e8d8); put(1.4,.8,.2, 0,2.8,4, 0xf0e8d8);
+  door = new THREE.Group(); door.position.set(-.7,0,4); inScene.add(door);
+  put(1.4,2.4,.08, .7,1.2,0, 0x8a5a34, door); put(.1,.1,.2, 1.2,1.1,0, 0xd9b24a, door);
+  put(2.4,1.3,.05, 0,1.8,-3.87, 0xffffff); put(2.2,1.1,.05, 0,1.8,-3.84, 0x7fb8e8);   // window
+  const bed = (x,z) => {
+    put(1.3,.25,2.4, x,.6,z, 0xffffff); put(1.3,.12,1.5, x,.78,z+.4, 0x3f8fc4); put(.9,.18,.45, x,.82,z-.9, 0xf4f4f4);
+    put(1.4,1.1,.08, x,.75,z-1.24, 0x9aa3ab); put(1.4,.8,.08, x,.6,z+1.24, 0x9aa3ab);
+    for (const a of [-.55,.55]) for (const b of [-1.1,1.1]) put(.08,.5,.08, x+a,.25,z+b, 0x777d85);
+    put(.06,2,.06, x+.95,1,z-.9, 0xb9bec5); put(.25,.35,.1, x+.95,1.9,z-.9, 0xbfe6f4);    // drip stand
+  };
+  const desk = (x,z) => {
+    put(2,.1,.9, x,.8,z, 0xa9784e); for (const a of [-.9,.9]) put(.1,.8,.8, x+a,.4,z, 0x8a5a34);
+    put(.7,.45,.05, x,1.2,z-.2, 0x1c1f24); put(.6,.12,.6, x,.5,z-.9, 0x2f64b5); put(.6,.7,.1, x,.9,z-1.2, 0x2f64b5);
+  };
+  if (kind === 0) { bed(-2.6,-2.3); bed(0,-2.3); bed(2.6,-2.3); }
+  else if (kind === 1) { bed(-2.5,-1.6); desk(2,-2); }
+  else { desk(0,-1.8); for (const x of [-1.2,1.2]) { put(.6,.1,.6, x,.5,.2, 0x444a55); put(.1,.5,.1, x,.25,.2, 0x777d85); } }
+  put(1,2,.45, 3.6,1,1.5, 0xcfd6dc); put(.05,1.8,.04, 3.35,1,1.75, 0x777d85);            // cabinet
+  put(.5,.5,.05, -3.85,2,.5, 0xffffff); put(.1,.36,.1, -3.82,2,.5, 0xd01818); put(.1,.1,.36, -3.82,2,.5, 0xd01818);
+}
+function corridor(n) {
+  const put = (w,h,d,x,y,z,material) => {
+    const o = new THREE.Mesh(new THREE.BoxGeometry(w,h,d), typeof material === "number" ? new THREE.MeshLambertMaterial({color:material}) : material);
+    o.position.set(x,y,z); inScene.add(o); return o;
+  };
+  for (const x of [-2.1,2.1]) { put(.2,3.2,11, x,1.6,9.5, 0xe4eeea); put(.05,.25,11, x*.945,1,9.5, 0x2f8f8a); }
+  put(4.4,.1,11, 0,3.25,9.5, 0xf6f6f2); put(4.4,3.2,.2, 0,1.6,15, 0xd8e6f2);
+  for (const z of [6,10,13]) put(1,.05,.4, 0,3.18,z, new THREE.MeshBasicMaterial({color:0xffffff}));
+  const lamp = new THREE.PointLight(0xffffff, .5, 14); lamp.position.set(0,2.8,9); inScene.add(lamp);
+  const plate = (num,x,y,z,turn) => {
+    const map = tex(256,128, g => {
+      g.fillStyle = num === n ? "#e85d00" : "#1d3f8f"; g.fillRect(0,0,256,128);
+      g.fillStyle = "#fff"; g.font = "700 76px system-ui"; g.textAlign = "center"; g.fillText(num,128,92);
+    });
+    const o = new THREE.Mesh(new THREE.PlaneGeometry(.7,.35), new THREE.MeshBasicMaterial({map}));
+    o.position.set(x,y,z); o.rotation.y = turn; inScene.add(o);
+  };
+  plate(n, 0,2.75,4.12, 0);
+  for (const x of [-.78,.78]) put(.14,2.5,.3, x,1.25,4, 0x5a3426);             // door frame
+  const first = Math.floor((n-1)/4)*4+1;
+  [first,first+1,first+2,first+3].filter(r => r !== n).forEach((r,i) => {
+    const side = i % 2 ? 1 : -1, z = 6.5 + i*2.4;
+    put(.08,2.6,1.5, side*1.98,1.3,z, 0x5a3426); put(.1,2.4,1.25, side*1.95,1.2,z, 0x8a5a34);
+    put(.16,.1,.18, side*1.88,1.1,z+.4, 0xd9b24a);
+    plate(r, side*1.89,2.8,z, -side*Math.PI/2);
+  });
+}
+function inFrame() {
+  if ($("inroom").hidden) return;
+  const c = $("incanvas"), w = c.clientWidth, h = c.clientHeight;
+  if (open < 1) {                      // door opens, then you walk in
+    open = Math.min(1, open + .0035);
+    door.rotation.y = clamp((open-.55)/.2, 0, 1)*1.7;
+    inCam.position.z = open < .6 ? 13.5 - open/.6*7.5 : open < .75 ? 6 : 6 - (open-.75)/.25*3.2;
+  }
+  inR.setSize(w,h,false);
+  inCam.aspect = w/h; inCam.fov = w < h ? 80 : 60; inCam.updateProjectionMatrix();
+  inCam.rotation.set(pitch, yaw, 0, "YXZ");
+  inR.render(inScene, inCam);
+  requestAnimationFrame(inFrame);
+}
+$("enter").onclick = () => {
+  if (!target) return say("መጀመሪያ የክፍል ቁጥር ያስገቡ።", "Enter a room number first.", true);
+  if (!inR) { inR = new THREE.WebGLRenderer({canvas:$("incanvas"), antialias:true}); inR.setPixelRatio(Math.min(devicePixelRatio || 1, 2)); }
+  buildRoom(target % 3);
+  corridor(+target);
+  inCam = new THREE.PerspectiveCamera(70, 1, .1, 60); inCam.position.set(0,1.65,13.5);
+  yaw = 0; pitch = -.12; open = 0;
+  const kinds = [["የታካሚ ማረፊያ","Ward"],["የምርመራ ክፍል","Examination room"],["ቢሮ","Office"]];
+  $("inname").textContent = L("ክፍል ","Room ") + target + " · " + L(...kinds[target % 3]) + L(" (ናሙና)"," (sample)");
+  $("inroom").hidden = false;
+  inFrame();
+};
+$("inclose").onclick = () => { $("inroom").hidden = true; };
+const stepIn = d => {
+  open = 1; door.rotation.y = 1.7;
+  const p = inCam.position, z = clamp(p.z - Math.cos(yaw)*d, -.2, 13.5);
+  const wide = z < 3.5 ? 3.3 : z < 4.6 ? .4 : 1.5;        // room, doorway, corridor
+  p.x = clamp(p.x - Math.sin(yaw)*d, -wide, wide); p.z = z;
+};
+$("infwd").onclick = () => stepIn(.6);
+$("inback").onclick = () => stepIn(-.6);
+let drag = null;
+$("incanvas").onpointerdown = e => { drag = [e.clientX, e.clientY]; };
+$("incanvas").onpointerup = $("incanvas").onpointercancel = () => { drag = null; };
+$("incanvas").onpointermove = e => {
+  if (!drag) return;
+  yaw += (e.clientX-drag[0])*.006; pitch = clamp(pitch + (e.clientY-drag[1])*.004, -.8, .8);
+  drag = [e.clientX, e.clientY];
+};
 </script>
 <script>
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js");
