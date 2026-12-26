@@ -326,11 +326,11 @@ function wall(w,h,d,x,y,z,color,map) {
   return box(w,h,d,x,y,z,m);
 }
 // white wall with rows of windows and an orange band per floor
-const facade = (floors, cols, glass="#8c3f52") => tex(1024, floors*128, g => {
+const facade = (floors, cols, glass="#8c3f52", paint="#f4f1ea", band="#e8894f") => tex(1024, floors*128, g => {
   g.scale(2,2);
   for (let f = 0; f < floors; f++) {
-    g.fillStyle = "#f4f1ea"; g.fillRect(0,f*64,512,64);
-    g.fillStyle = "#e8894f"; g.fillRect(0,f*64+46,512,18);
+    g.fillStyle = paint; g.fillRect(0,f*64,512,64);
+    g.fillStyle = band; g.fillRect(0,f*64+46,512,18);
     for (let i = 0; i < cols; i++) {
       const x = i*512/cols+5, w = 512/cols-10;
       const sky = g.createLinearGradient(x,f*64+12,x+w,f*64+40);
@@ -355,7 +355,7 @@ BLOCKS.forEach((k,i) => {
   const n = floorsOf[i], cx = k.x+k.w/2, cz = k.y+k.d/2;
   box(k.w,.6,k.d, cx,0,cz, mat(0xff7a00,.5));
   box(k.w,.6,k.d, cx,10,cz, mat(0xff7a00,.3));
-  wall(k.w, n*9, k.d, cx, n*4.5+.5, cz, 0, facade(n, Math.round(k.w/6), i > 7 ? "#2f5f9e" : "#8c3f52"));
+  wall(k.w, n*9, k.d, cx, n*4.5+.5, cz, 0, facade(n, Math.round(k.w/6), "#2f5f9e", ...(i < 2 ? ["#f4f1ea","#e8761f"] : i > 7 || i === 4 ? ["#eadfb8","#d9cb9c"] : ["#f3f2ee","#e4e2dc"])));
   wall(k.w+1, 1.2, k.d+1, cx, n*9+1, cz, 0xb9bcc0);
   if (n === 3) wall(k.w*.6, 8, k.d*.7, cx + (cx < 118 ? 1 : -1)*k.w*.2, 31, cz, 0, facade(1,5));
   label(k.name, cx, n*9 + (n === 3 ? 15 : 7), cz, 3.5);
@@ -399,10 +399,10 @@ panel(sign, 23,3.6, 118,39.5,141.4);
 const roof = new THREE.Mesh(new THREE.ConeGeometry(17,13,4), mat(0xd9b24a));
 roof.position.set(0,48.5,62); roof.rotation.y = Math.PI/4; scene.add(roof);
 // rear building centre: an arched gate joining the two wings
-wall(7,32,18, 108,16,14, 0xe9e2cf); wall(7,32,18, 128,16,14, 0xe9e2cf);
+wall(7,32,18, 108,16,14, 0xeadfb8); wall(7,32,18, 128,16,14, 0xeadfb8);
 wall(27,9,18, 118,31,14, 0xe9e2cf);
 for (const x of [80,156]) wall(14,31,3, x,15.5,28, 0x2f64b5);
-box(9,.8,68, 118,9,66, mat(0xb23b32,.55));                          // red walkway roof
+box(10,.8,68, 118,9,66, mat(0xc4453b));                          // red walkway roof
 for (let z = 35; z <= 100; z += 13) for (const x of [114,122]) box(.8,9,.8, x,4.5,z, mat(0x777777));
 for (const [x,z] of [[30,160],[48,162],[66,158],[170,158],[190,162],[205,150],[62,150],[90,150],[146,150],[215,40],[-20,120],[-25,30]]) {
   const t = new THREE.Mesh(new THREE.ConeGeometry(4,11,8), mat(0x2e5b2a));
@@ -462,9 +462,9 @@ for (const x of [89,147]) for (const y of [9.2,18.4]) wall(40,.9,27, x,y,127.5, 
 for (const x of [108,118,128]) solid(1,9,1, x,4.5,142.5, 0xf4f1ea);
 for (let i = 0; i < 4; i++) solid(20-i, .5, 2, 118, 2-i*.5, 143+i*2, 0xd8d2c6);
 // rear building: blue glass bays, grey roof pavilions, outer wings
-for (const x of [66,96,140,170]) wall(13,28,.8, x,14,27.8, 0, facade(5,5,"#2a5fae"));
+for (const x of [66,96,140,170]) wall(13,28,.8, x,14,27.8, 0, facade(5,5,"#2a5fae","#eadfb8","#1f4f99"));
 for (const x of [73,163]) { wall(20,6,18, x,31,14, 0xdcd8cc); solid(22,.8,20, x,34.4,14, 0xaeb4ba); }
-for (const x of [27,209]) { wall(26,22,20, x,11,15, 0, facade(4,6,"#35506b")); solid(27,.8,21, x,22.4,15, 0xaeb4ba); }
+for (const x of [27,209]) { wall(26,22,20, x,11,15, 0, facade(4,6,"#35506b","#eadfb8","#d9cb9c")); solid(27,.8,21, x,22.4,15, 0xaeb4ba); }
 // curved road on the left with yellow-green hedges
 const bend = new THREE.CatmullRomCurve3([[108,188],[20,186],[-28,165],[-30,125],[-5,90],[22,45],[35,-25]].map(([x,z]) => new THREE.Vector3(x-118,-.2,z-60)));
 const spots = bend.getSpacedPoints(60);
@@ -513,16 +513,52 @@ for (const x of [96,140]) for (const z of [150,190]) { solid(.5,13,.5, x,6.5,z, 
 // two long wings behind the rear building, around a green courtyard
 solid(170,1,60, 118,-1.7,-30, 0x4f7a3a);
 for (const x of [52,184]) {
-  wall(26,20,56, x,10,-23, 0, facade(3,8,"#35506b"));
+  wall(26,20,56, x,10,-23, 0, facade(3,8,"#35506b","#eadfb8","#d9cb9c"));
   solid(28,1,58, x,20.6,-23, 0x6f7f8c);
 }
-wall(70,20,12, 118,10,-1, 0, facade(3,12,"#35506b"));
+wall(70,20,12, 118,10,-1, 0, facade(3,12,"#35506b","#eadfb8","#d9cb9c"));
 solid(8,.5,44, 118,-.6,-28, 0x6b5446);
 for (const x of [96,140]) solid(22,1.4,1, x,.7,-32, 0x2e6b2e);
 for (const x of [58,73,163,178]) {
   const p = new THREE.Mesh(new THREE.ConeGeometry(5,4,4), mat(0xd9b24a));
   p.position.set(x-118,36.8,14-60); p.rotation.y = Math.PI/4; scene.add(p);
 }
+/* ----- shapes seen in the photos ----- */
+const sheet = (color, rx, ry) => {
+  const c = document.createElement("canvas"); c.width = c.height = 64;
+  const g = c.getContext("2d");
+  g.fillStyle = color; g.fillRect(0,0,64,64);
+  g.fillStyle = "rgba(0,0,0,.18)"; for (let x = 0; x < 64; x += 8) g.fillRect(x,0,2,64);
+  const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(rx,ry);
+  return t;
+};
+// pitched metal roof, ridge along the longer side
+function gable(w,d,x,y,z,color,h=3.5) {
+  const long = Math.max(w,d), short = Math.min(w,d), shape = new THREE.Shape();
+  shape.moveTo(-short/2,0); shape.lineTo(short/2,0); shape.lineTo(0,h);
+  const geo = new THREE.ExtrudeGeometry(shape, {depth:long, bevelEnabled:false});
+  geo.translate(0,0,-long/2);
+  const m = new THREE.MeshLambertMaterial({map:sheet(color,.12,.12)});
+  walls.push(m);
+  const o = new THREE.Mesh(geo, m); o.position.set(x-118,y,z-60); if (w > d) o.rotation.y = Math.PI/2; scene.add(o);
+}
+BLOCKS.forEach((k,i) => {
+  const cx = k.x+k.w/2, cz = k.y+k.d/2;
+  if (floorsOf[i] === 1) gable(k.w-1, k.d-1, cx, 10.6, cz, "#8fa6b4");
+  // orange floor ledges on the front buildings
+  if (i < 2) for (const y of [9.6,18.6,27]) wall(k.w+2.4, 1.1, k.d+2.4, cx, y, cz, 0xe8761f);
+});
+for (const x of [52,184]) gable(28,58, x,21.1,-23, "#8fa6b4", 4.5);
+// garden with a long red-roofed shelter and people sitting on the grass
+solid(50,.5,46, 188,-.5,76, 0x6f9a45);
+for (let x = 168; x <= 208; x += 8) for (const z of [57,65]) solid(.6,6,.6, x,3,z, 0xf4f1ea);
+gable(46,12, 188,6,61, "#c4654a", 3);
+for (const [x,z,c] of [[178,82,0x1f5fbf],[181,84,0xf4f4f4],[179,87,0x222222],[198,90,0xd01818]]) {
+  solid(1.2,1.6,1.2, x,1,z, c);
+  const head = new THREE.Mesh(new THREE.SphereGeometry(.7,8,6), mat(0x5a3a28)); head.position.set(x-118,2.5,z-60); scene.add(head);
+}
+for (const [x,z] of [[170,92],[192,80],[205,94],[206,74]]) bush(x,z);
+
 /* ----- realism: surface textures, sun shadows, haze ----- */
 const maxAni = renderer.capabilities.getMaxAnisotropy();
 function surface(paint) {
