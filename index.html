@@ -706,7 +706,7 @@ const ball = color => { const o = new THREE.Mesh(new THREE.SphereGeometry(2.4,20
 const me = ball(0x0066ff), bad = ball(0xd00020);
 let tag = null;
 function draw() {
-  document.body.classList.toggle("noroute", !path.length);
+  document.body.classList.toggle("noroute", !path.length && !target);
   if (pos && radius < 200) look.copy(at(pos));
   scene.remove(routeGroup); routeGroup = new THREE.Group(); scene.add(routeGroup);
   for (let i = 1; i < path.length; i++) {
@@ -1011,6 +1011,19 @@ function toHospital() {
   $("msg").append(link);
 }
 
+// no usable location: still show the way, from the main door
+function fromMain(am, en) {
+  path = simplify(shortest("main", "r"+target));
+  pos = {...NODES[path[0]], i:0};
+  wrong = null; lastSaid = "";
+  say(am, en); draw();
+}
+const noFix = () => {
+  if ($("start").value === "me" && target && !path.length)
+    fromMain("ሎኬሽንዎ አልተገኘም። ከዋናው በር ይጀምሩ።", "Location not found. Start from the main entrance.");
+};
+setTimeout(() => { if (!fix) noFix(); }, 15000);
+
 function startFromMe() {
   if (!fix) return say("ሎኬሽንዎን እየፈለግኩ ነው።", "Finding your location...");
   if (metersTo(fix) > HOSPITAL.radius + Math.min(fix.accuracy,100)) return toHospital();
@@ -1019,7 +1032,7 @@ function startFromMe() {
     pos = {...NODES[path[0]], i:0};
     say("ከዋናው በር ይጀምሩ።", "Start from the main entrance."); return draw();
   }
-  if (fix.accuracy > 60) return say("ሎኬሽኑ ደካማ ነው። ወደ ውጭ ይውጡ።", "GPS signal is weak. Step outside or choose an entrance.", true);
+  if (fix.accuracy > 60) return path.length ? undefined : fromMain("ሎኬሽኑ ደካማ ነው። ከዋናው በር ይጀምሩ።", "GPS signal is weak. Start from the main entrance.");
   path = routeFrom(toMap({lat:fix.latitude, lng:fix.longitude}), target);
   pos = {...NODES[path[0]], i:0};
   wrong = null;
@@ -1034,7 +1047,7 @@ const nearStairs = () => path.some((k,i) => i >= pos.i && path[i+1] && NODES[k].
 if (navigator.geolocation) navigator.geolocation.watchPosition(({coords}) => {
   fix = coords;
   if ($("start").value === "me" && target && !(path.length && (pos.f > 0 || nearStairs()))) startFromMe();
-}, () => {}, {enableHighAccuracy:true});
+}, noFix, {enableHighAccuracy:true});
 
 $("start").add(new Option("Start at: my location", "me"), 0);
 $("start").value = "me";
@@ -1153,11 +1166,11 @@ $("askroom").onkeydown = e => { if (e.key === "Enter") $("askgo").onclick(); };
 const wanted = new URLSearchParams(location.search).get("view");
 if (wanted && ROOMS[wanted]) {               // the map tab: route on a full screen map
   $("room").value = wanted;
-  $("start").value = "main";
+  $("start").value = "me";               // start from the phone's location
   start();
   setFull(true);
   document.body.classList.add("viewtab");
-} else if (!location.search) askRoom();
+} else if (!location.search && location.hash !== "#setup") askRoom();
 else if (scanned(location.href)) askRoom();
 
 draw();
