@@ -293,7 +293,8 @@ function offRoute(p) {
 const cv = $("map");
 const renderer = new THREE.WebGLRenderer({canvas:cv, antialias:true, alpha:true});
 const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(45, 1, 1, 2000);
-scene.add(new THREE.HemisphereLight(0xffffff, 0x555555, 1));
+scene.add(new THREE.HemisphereLight(0xdcefff, 0x5a5040, .75));
+const sun = new THREE.DirectionalLight(0xfff1d6, .65); sun.position.set(120,200,160); scene.add(sun);
 const at = (p, up=1) => new THREE.Vector3(p.x-118, p.f*10+up, p.y-60);
 const mat = (color, opacity=1) => new THREE.MeshLambertMaterial({color, transparent:opacity<1, opacity, depthWrite:opacity===1});
 function box(w,h,d,x,y,z,m) {
@@ -331,7 +332,9 @@ const facade = (floors, cols, glass="#8c3f52") => tex(512, floors*64, g => {
     g.fillStyle = "#e8894f"; g.fillRect(0,f*64+46,512,18);
     for (let i = 0; i < cols; i++) {
       const x = i*512/cols+5, w = 512/cols-10;
-      g.fillStyle = glass; g.fillRect(x,f*64+12,w,28);
+      const sky = g.createLinearGradient(x,f*64+12,x+w,f*64+40);
+      sky.addColorStop(0,"#cfe8ff"); sky.addColorStop(.35,glass); sky.addColorStop(.6,"#17222e"); sky.addColorStop(.8,glass); sky.addColorStop(1,"#9cc4e8");
+      g.fillStyle = sky; g.fillRect(x,f*64+12,w,28);
       g.strokeStyle = "#fff"; g.lineWidth = 3; g.strokeRect(x,f*64+12,w,28);
       g.fillStyle = "#fff"; g.fillRect(x+w/2-1,f*64+12,2,28);
     }
@@ -357,7 +360,7 @@ const arches = tex(440,720, g => {
   g.fillStyle = "#c9754e"; g.fillRect(0,0,18,720); g.fillRect(422,0,18,720);
   const outline = () => { g.beginPath(); g.moveTo(45,560); g.lineTo(45,270);
     g.bezierCurveTo(50,140,140,55,220,45); g.bezierCurveTo(300,55,390,140,395,270); g.lineTo(395,560); g.closePath(); };
-  outline(); g.fillStyle = "#1f3f99"; g.fill();
+  outline(); const deep = g.createLinearGradient(45,45,395,560); deep.addColorStop(0,"#8fc0ff"); deep.addColorStop(.3,"#1f3f99"); deep.addColorStop(.55,"#4f86e0"); deep.addColorStop(1,"#14286b"); g.fillStyle = deep; g.fill();
   g.save(); g.clip();
   g.strokeStyle = "#b9c8ee"; g.lineWidth = 3;
   for (let y = 120; y < 560; y += 34) { g.beginPath(); g.moveTo(45,y); g.lineTo(395,y); g.stroke(); }
@@ -402,6 +405,49 @@ for (const [x,z] of [[30,160],[48,162],[66,158],[170,158],[190,162],[205,150],[6
 box(20,6,6, 165,3,180, mat(0x3f9d4a));                              // green bus
 for (const [n,[x,y,f]] of Object.entries(ROOMS)) box(4,2.5,3.5, x, f*10+1.6, y, mat(0x111111));
 
+function car(x,z,color) {
+  const g = new THREE.Group();
+  const shape = (pts, width, material) => {
+    const s = new THREE.Shape(); pts.forEach(([a,b],i) => s[i ? "lineTo" : "moveTo"](a,b));
+    const geo = new THREE.ExtrudeGeometry(s, {depth:width, bevelEnabled:true, bevelSize:.35, bevelThickness:.35, bevelSegments:3});
+    geo.translate(0,0,-width/2);
+    const m = new THREE.Mesh(geo, material); g.add(m); return m;
+  };
+  const paint = new THREE.MeshPhongMaterial({color, shininess:120, specular:0xffffff});
+  const glass = new THREE.MeshPhongMaterial({color:0x26394d, shininess:200, specular:0xcfe6ff});
+  shape([[-4.2,1],[4.2,1],[4.3,2.3],[2.4,2.7],[-4.1,2.8]], 3.8, paint);
+  shape([[-3,2.8],[2,2.7],[.6,4.3],[-2.3,4.4]], 3.4, glass);
+  shape([[-2.4,4.35],[.7,4.3],[.4,4.55],[-2.1,4.6]], 3.4, paint);
+  const tyre = new THREE.CylinderGeometry(.95,.95,.7,18), hub = new THREE.CylinderGeometry(.45,.45,.75,12);
+  for (const a of [-2.7,2.7]) for (const b of [-2.15,2.15])
+    for (const [geo,c] of [[tyre,0x151515],[hub,0xc9ced4]]) {
+      const w = new THREE.Mesh(geo, mat(c)); w.rotation.x = Math.PI/2; w.position.set(a,.95,b); g.add(w);
+    }
+  for (const [a,c] of [[4.5,0xfff3b0],[-4.5,0xd01818]]) for (const b of [-1.3,1.3]) {
+    const l = new THREE.Mesh(new THREE.BoxGeometry(.25,.5,.8), new THREE.MeshBasicMaterial({color:c})); l.position.set(a,2,b); g.add(l);
+  }
+  g.rotation.y = -Math.PI/2; g.position.set(x-118,0,z-60); scene.add(g);
+}
+// leaves: many small uneven clumps in different greens
+const leaf = new THREE.IcosahedronGeometry(1,1);
+const greens = [0x2f6b2f,0x3f7f35,0x55913d,0x27562b].map(c => new THREE.MeshLambertMaterial({color:c, flatShading:true}));
+function clump(x,y,z,r,i) {
+  const m = new THREE.Mesh(leaf, greens[i % greens.length]);
+  m.position.set(x-118,y,z-60); m.scale.set(r, r*.75, r); m.rotation.set(i,i*2,i*3); scene.add(m);
+}
+function pine(x,z,size=1) {
+  const trunk = new THREE.Mesh(new THREE.CylinderGeometry(.25*size,.55*size,11*size,8), mat(0x6b4a2e));
+  trunk.position.set(x-118,5.5*size,z-60); scene.add(trunk);
+  for (let tier = 0; tier < 6; tier++) {
+    const y = (3+tier*1.6)*size, reach = (3.4-tier*.5)*size;
+    for (let k = 0; k < 7; k++) { const a = k*.9 + tier; clump(x+Math.cos(a)*reach*.7, y, z+Math.sin(a)*reach*.7, reach*.5, k+tier); }
+  }
+  clump(x, 12.5*size, z, .8*size, 1);
+}
+function bush(x,z) {
+  solid(.5,2,.5, x,1,z, 0x6b4a2e);
+  for (let k = 0; k < 6; k++) clump(x+Math.cos(k)*1.2, 2.6+(k%3)*.7, z+Math.sin(k)*1.2, 1.5, k);
+}
 // ----- details taken from the drone photos -----
 const solid = (w,h,d,x,y,z,color) => box(w,h,d,x,y,z,mat(color));
 // dark overhanging eaves on the front wings
@@ -429,8 +475,47 @@ for (let i = 1; i < spots.length; i++) {
 // front lawn hedges and young trees
 for (const x of [62,184]) { solid(70,1.6,1.4, x,.8,160, 0x9a9a2e); solid(70,1.6,1.4, x,.8,146, 0x9a9a2e); }
 for (let x = 28; x <= 208; x += 9) if (Math.abs(x-118) > 22) {
-  const t = new THREE.Mesh(new THREE.SphereGeometry(2.2,8,6), mat(0x35672f));
-  t.position.set(x-118,2.4,x%2 ? 195-60 : 198-60); scene.add(t);
+  bush(x, x%2 ? 195 : 198);
+}
+// flower beds beside the entrance road
+const petal = new THREE.SphereGeometry(.45,6,5);
+for (const x of [93,143]) for (let z = 196; z < 262; z += 2.2) {
+  clump(x, .6, z, 1.1, Math.round(z));
+  const f = new THREE.Mesh(petal, mat(Math.round(z) % 3 ? 0xe85a8a : 0xf6d33c)); f.position.set(x-118+Math.sin(z)*.6, 1.6, z-60); scene.add(f);
+}
+
+// ----- entrance road, gate and rear courtyard from the newer photos -----
+solid(120,1,80, 118,-1.6,240, 0x4f7a3a);
+solid(22,.5,75, 118,-.5,228, 0x4a4e55);
+for (const x of [101,135]) {
+  solid(10,.6,75, x,-.4,228, 0xb5705c);
+  for (let z = 196; z <= 264; z += 4) solid(.5,2.4,.5, x + (x < 118 ? -5.5 : 5.5), 1.2, z, 0xf4f1ea);
+  solid(.3,.3,70, x + (x < 118 ? -5.5 : 5.5), 2.3, 230, 0xf4f1ea);
+}
+const banner = tex(1024,190, g => {
+  g.fillStyle = "#fff"; g.fillRect(0,0,1024,190);
+  g.fillStyle = "#1d3f8f"; g.textAlign = "center";
+  g.font = "700 44px system-ui"; g.fillText("በፌዴራል ጤና ጥበቃ ሚኒስቴር",512,52,990);
+  g.fillText("የወራቤ ኮምፕሬሄንሲቭ ስፔሻላይዝድ ሆስፒታል",512,112,990);
+  g.fillStyle = "#111"; g.font = "700 34px system-ui"; g.fillText("Federal Ministry Of Health Worabe Comprehensive Specialized Hospital",512,168,990);
+});
+for (const x of [101,135]) solid(1.2,17,1.2, x,8.5,262, 0x8d9299);
+panel(banner, 34,6.3, 118,15,262.7);
+for (const x of [58,74,94,142,164,186]) pine(x,151);
+car(148,170,0xf4f4f4); car(156,170,0xb9bec5); car(164,170,0x6fa8d8); car(80,170,0x1f5fbf); car(70,170,0xf4f4f4);
+for (const x of [96,140]) for (const z of [150,190]) { solid(.5,13,.5, x,6.5,z, 0x777d85); solid(2.4,.6,1, x,13.2,z, 0xf4f1ea); }
+// two long wings behind the rear building, around a green courtyard
+solid(170,1,60, 118,-1.7,-30, 0x4f7a3a);
+for (const x of [52,184]) {
+  wall(26,20,56, x,10,-23, 0, facade(3,8,"#35506b"));
+  solid(28,1,58, x,20.6,-23, 0x6f7f8c);
+}
+wall(70,20,12, 118,10,-1, 0, facade(3,12,"#35506b"));
+solid(8,.5,44, 118,-.6,-28, 0x6b5446);
+for (const x of [96,140]) solid(22,1.4,1, x,.7,-32, 0x2e6b2e);
+for (const x of [58,73,163,178]) {
+  const p = new THREE.Mesh(new THREE.ConeGeometry(5,4,4), mat(0xd9b24a));
+  p.position.set(x-118,36.8,14-60); p.rotation.y = Math.PI/4; scene.add(p);
 }
 let routeGroup = new THREE.Group(); scene.add(routeGroup);
 const ball = color => { const o = new THREE.Mesh(new THREE.SphereGeometry(2.4,20,14), new THREE.MeshBasicMaterial({color, depthTest:false})); o.renderOrder = 3; scene.add(o); return o; };
