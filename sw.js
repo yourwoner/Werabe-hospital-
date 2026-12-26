@@ -1,13 +1,10 @@
 // keeps the site working without internet after the first visit
-const CACHE = "wayfinder-v22";  // change to v2, v3... after you replace audio files
+const CACHE = "wayfinder-v25";  // raise this number after each update
 const FILES = ["./", "index.html", "https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"];
-const KEYS = ["straight","right","left","up","down","arrived","wrong","onroute","notfound"];
 
 self.addEventListener("install", e => e.waitUntil((async () => {
   const cache = await caches.open(CACHE);
   await cache.addAll(FILES);
-  // audio is optional: a missing clip must not stop the install
-  await Promise.allSettled(KEYS.flatMap(k => ["webm","m4a","mp3"].map(x => cache.add("audio/" + k + "." + x))));
   self.skipWaiting();
 })()));
 
