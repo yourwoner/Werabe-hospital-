@@ -466,7 +466,7 @@ $("sensor").onclick = async () => {
 
 /* ----- location lock: works only at the hospital ----- */
 let stream = null;
-const LOCATION_LOCK = true;  // works only at the hospital; false = test anywhere
+const LOCATION_LOCK = false;  // false = works from anywhere
 const HOSPITAL = {lat:7.8383101, lng:38.1850759, radius:900};  // meters
 const metersTo = c => Math.hypot(c.latitude-HOSPITAL.lat, (c.longitude-HOSPITAL.lng)*Math.cos(HOSPITAL.lat*Math.PI/180)) * 111320;
 if (LOCATION_LOCK) {
@@ -571,9 +571,31 @@ function routeFrom(p, room) {
   return keys;
 }
 
+// away from the hospital: show the distance, direction and a map route to it
+function toHospital() {
+  const north = HOSPITAL.lat-fix.latitude, east = (HOSPITAL.lng-fix.longitude)*Math.cos(HOSPITAL.lat*Math.PI/180);
+  const i = (Math.round(Math.atan2(east,north)*4/Math.PI)+8)%8, d = Math.round(metersTo(fix));
+  const am = ["ሰሜን","ሰሜን ምስራቅ","ምስራቅ","ደቡብ ምስራቅ","ደቡብ","ደቡብ ምዕራብ","ምዕራብ","ሰሜን ምዕራብ"][i];
+  const en = ["north","north-east","east","south-east","south","south-west","west","north-west"][i];
+  const words = ["ሆስፒታሉ ወደ " + am + " " + d + " ሜትር ይርቃል።", "The hospital is " + d + " m to the " + en + "."];
+  path = []; pos = null; draw();
+  if (lastSaid !== "far" + i) { lastSaid = "far" + i; say(...words); }
+  else $("msg").textContent = L(...words);
+  const link = document.createElement("a");
+  link.href = "https://www.google.com/maps/dir/?api=1&travelmode=walking&destination=" + HOSPITAL.lat + "," + HOSPITAL.lng;
+  link.target = "_blank"; link.style.display = "block";
+  link.textContent = L("መንገዱን በ Google Maps አሳይ", "Show the way in Google Maps");
+  $("msg").append(link);
+}
+
 function startFromMe() {
-  if (!GEO.main || !GEO.side) return say("ቦታዎ ገና አልተለካም። መነሻ በር ይምረጡ።", "GPS setup is not done yet. Choose an entrance.", true);
   if (!fix) return say("ሎኬሽንዎን እየፈለግኩ ነው።", "Finding your location...");
+  if (metersTo(fix) > 400 + Math.min(fix.accuracy,100)) return toHospital();
+  if (!GEO.main || !GEO.side) {   // doors not measured yet: start at the main door
+    path = simplify(shortest("main", "r"+target));
+    pos = {...NODES[path[0]], i:0};
+    say("ከዋናው በር ይጀምሩ።", "Start from the main entrance."); return draw();
+  }
   if (fix.accuracy > 60) return say("ሎኬሽኑ ደካማ ነው። ወደ ውጭ ይውጡ።", "GPS signal is weak. Step outside or choose an entrance.", true);
   path = routeFrom(toMap({lat:fix.latitude, lng:fix.longitude}), target);
   pos = {...NODES[path[0]], i:0};
@@ -592,7 +614,7 @@ if (navigator.geolocation) navigator.geolocation.watchPosition(({coords}) => {
 }, () => {}, {enableHighAccuracy:true});
 
 $("start").add(new Option("Start at: my location", "me"), 0);
-$("start").value = GEO.main && GEO.side ? "me" : "main";
+$("start").value = "me";
 
 if (location.hash === "#setup") {
   const panel = document.createElement("div");
