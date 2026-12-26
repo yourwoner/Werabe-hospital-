@@ -476,10 +476,10 @@ for (let i = 1; i < spots.length; i++) {
     m.rotation.y = turn; scene.add(m);
   };
   part(11,.3,0,0x4a4e55);
-  if (i % 4) { part(1.2,1.6,7,0x9a9a2e); part(1.2,1.6,-7,0x9a9a2e); }
+  if (i % 4) { part(1.2,1.6,7,0xc9bd1f); part(1.2,1.6,-7,0xc9bd1f); }
 }
 // front lawn hedges and young trees
-for (const x of [62,184]) { solid(70,1.6,1.4, x,.8,160, 0x9a9a2e); solid(70,1.6,1.4, x,.8,146, 0x9a9a2e); }
+for (const x of [62,184]) { solid(70,1.6,1.4, x,.8,160, 0xc9bd1f); solid(70,1.6,1.4, x,.8,146, 0xc9bd1f); }
 for (let x = 28; x <= 208; x += 9) if (Math.abs(x-118) > 22) {
   bush(x, x%2 ? 195 : 198);
 }
@@ -559,6 +559,55 @@ for (const [x,z,c] of [[178,82,0x1f5fbf],[181,84,0xf4f4f4],[179,87,0x222222],[19
 }
 for (const [x,z] of [[170,92],[192,80],[205,94],[206,74]]) bush(x,z);
 
+/* ----- garden, fences and palms from the ground photos ----- */
+const tiles = surface64();
+function surface64() {
+  const c = document.createElement("canvas"); c.width = c.height = 64;
+  const g = c.getContext("2d");
+  for (let i = 0; i < 16; i++) {
+    g.fillStyle = (i + (i>>2)) % 2 ? "#c4665a" : "#e4bfae"; g.fillRect((i%4)*16, (i>>2)*16, 16, 16);
+  }
+  return c;
+}
+// checkered brick walkway with a low kerb on both sides
+function walk(x1,z1,x2,z2) {
+  const len = Math.hypot(x2-x1,z2-z1), turn = Math.atan2(x2-x1,z2-z1), x = (x1+x2)/2, z = (z1+z2)/2;
+  const t = new THREE.CanvasTexture(tiles); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(1, len/6);
+  box(6,.4,len, x,-.1,z, new THREE.MeshLambertMaterial({map:t})).rotation.y = turn;
+  for (const side of [-3.4,3.4]) solid(.6,.8,len, x+Math.cos(turn)*side, .2, z-Math.sin(turn)*side, 0xb08a6a).rotation.y = turn;
+  for (let d = 0; d <= 1; d += .25) {
+    const px = x1+(x2-x1)*d + Math.cos(turn)*3.8, pz = z1+(z2-z1)*d - Math.sin(turn)*3.8;
+    solid(.35,3,.35, px,1.5,pz, 0x333333);
+    const lamp = new THREE.Mesh(new THREE.SphereGeometry(.7,8,6), new THREE.MeshBasicMaterial({color:0xfffbe8})); lamp.position.set(px-118,3.4,pz-60); scene.add(lamp);
+  }
+}
+// white railing between two points
+function fence(x1,z1,x2,z2) {
+  const len = Math.hypot(x2-x1,z2-z1), turn = Math.atan2(x2-x1,z2-z1);
+  for (const y of [1,2.4]) solid(.25,.25,len, (x1+x2)/2,y,(z1+z2)/2, 0xf6f4ee).rotation.y = turn;
+  for (let d = 0; d <= len; d += 3) solid(.35,2.8,.35, x1+(x2-x1)*d/len, 1.4, z1+(z2-z1)*d/len, 0xf6f4ee);
+}
+solid(90,1,200, 325,-1.5,80, 0x4f7a3a);                  // lawn on the garden side
+walk(232,92, 292,92); walk(292,92, 292,166); walk(292,166, 232,166); walk(232,166, 232,92);
+fence(222,70, 222,185);
+for (const [x,z] of [[262,128],[308,100],[310,150],[245,180],[300,60]]) pine(x,z,.6);
+function palm(x,z) {
+  solid(1,11,1, x,5.5,z, 0x7a6248);
+  for (let k = 0; k < 8; k++) {
+    const frond = new THREE.Mesh(new THREE.ConeGeometry(.9,7,4), mat(0x3f8a2c)), a = k*Math.PI/4;
+    frond.position.set(x-118+Math.cos(a)*3, 11, z-60+Math.sin(a)*3); frond.rotation.set(Math.sin(a)*1.8, 0, -Math.cos(a)*1.8); scene.add(frond);
+  }
+}
+for (const [x,z] of [[232,188],[244,194],[258,186],[272,196],[286,188]]) palm(x,z);
+// flower garden with a yellow hedge, facing the rear building
+solid(34,.4,30, 248,-.6,45, 0xb5705c);
+for (const z of [29,61]) solid(36,1.8,1.6, 248,.9,z, 0xc9bd1f);
+for (const x of [230,266]) solid(1.6,1.8,32, x,.9,45, 0xc9bd1f);
+for (let i = 0; i < 40; i++) clump(234+(i*13)%29, .5, 32+(i*7)%26, .7, i);
+for (let i = 0; i < 30; i++) solid(.8,.8,.8, 234+(i*11)%29, .9, 33+(i*17)%25, i%3 ? 0xc8252c : 0xffffff);
+// white railings at the front gate
+for (const [a,b] of [[30,101],[135,206]]) fence(a,264, b,264);
+
 /* ----- realism: surface textures, sun shadows, haze ----- */
 const maxAni = renderer.capabilities.getMaxAnisotropy();
 function surface(paint) {
@@ -570,7 +619,7 @@ const speckle = (base, colors, n, w, h) => surface(g => {
   g.fillStyle = base; g.fillRect(0,0,256,256);
   for (let i = 0; i < n; i++) { g.fillStyle = colors[i % colors.length]; g.fillRect(Math.random()*256, Math.random()*256, w, h); }
 });
-const grass = speckle("#5c8240", ["#4a6e31","#6f9650","#86a35a","#537539","#8a7f4e"], 9000, 2, 5);
+const grass = speckle("#5f9a2f", ["#4d8424","#74b13a","#8dc04a","#568c2a","#8a8a45"], 9000, 2, 5);
 const asphalt = speckle("#55585e", ["#484b50","#666a70","#3f4146","#7b7e83"], 6000, 2, 2);
 const soil = speckle("#ab6a57", ["#9a5a49","#bc7c67"], 3000, 3, 3);
 const paving = surface(g => {
