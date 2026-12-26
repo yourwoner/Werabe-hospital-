@@ -1,5 +1,5 @@
 // keeps the site working without internet after the first visit
-const CACHE = "wayfinder-v25";  // raise this number after each update
+const CACHE = "wayfinder-v26";  // raise this number after each update
 const FILES = ["./", "index.html", "https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"];
 
 self.addEventListener("install", e => e.waitUntil((async () => {
