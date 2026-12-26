@@ -206,6 +206,8 @@ function start() {
   const n = $("room").value.trim();
   if (!ROOMS[n]) { say("ክፍሉ አልተገኘም። ቁጥሩን ያረጋግጡ።", "Room not found. Check the number.", true); return; }
   target = n;
+  try { localStorage.setItem("room", n); } catch (e) {}
+  if (here) return goFrom(here);
   lastSaid = "";
   if ($("start").value === "me") { path = []; pos = null; draw(); return startFromMe(); }
   path = shortest($("start").value, "r"+n);
@@ -524,6 +526,8 @@ $("camera").onclick = async () => {
   addEventListener("deviceorientationabsolute", onCompass);
   addEventListener("deviceorientation", onCompass);
   guide();
+  lastCode = "";
+  watchCodes();
 };
 $("close").onclick = stopCamera;
 $("next").onclick = () => advance(1e9);
@@ -659,6 +663,53 @@ $("lang").onchange = () => {
   applyLang();
 };
 applyLang();
+/* ----- QR points: scanning one tells the site exactly where you are ----- */
+// codes: main, side, g1..g11 (ground floor of a block), u1..u11 (upstairs)
+let here = null, lastCode = "";
+const nodeOf = code => code === "main" || code === "side" ? code
+  : /^[gu]([1-9]|1[01])$/.test(code) ? "c" + (code[0] === "g" ? 0 : 1) + "_" + (code.slice(1)-1) : null;
+
+function goFrom(key) {
+  const strayed = path.length > 1 && offRoute(NODES[key]);
+  path = simplify(shortest(key, "r"+target));
+  pos = {...NODES[path[0]], i:0};
+  wrong = null;
+  const next = instruction();
+  if (strayed) say("ተሳስተዋል። " + next[0], "Wrong way. " + next[1], true);
+  else say(...next);
+  draw();
+}
+
+function scanned(text) {
+  let code; try { code = new URL(text).searchParams.get("at"); } catch (e) { return false; }
+  const key = code && nodeOf(code);
+  if (!key) return false;
+  here = key;
+  $("start").value = "";          // QR position replaces GPS
+  // codes are hung so that whoever scans them faces the rear building
+  if (stream && heading !== null) offset = heading;
+  if (target) goFrom(key); else say("ቦታዎ ታውቋል። የክፍል ቁጥር ያስገቡ።", "Location found. Enter a room number.");
+  return true;
+}
+
+// while the camera guide is open, look for codes automatically
+async function watchCodes() {
+  if (!("BarcodeDetector" in window)) return;
+  const detector = new BarcodeDetector({formats:["qr_code"]});
+  while (stream) {
+    try {
+      for (const found of await detector.detect($("video")))
+        if (found.rawValue !== lastCode && scanned(found.rawValue)) lastCode = found.rawValue;
+    } catch (e) {}
+    await new Promise(done => setTimeout(done, 400));
+  }
+}
+
+// opened by scanning with the phone's own camera
+try { target = ROOMS[localStorage.getItem("room")] ? localStorage.getItem("room") : null; } catch (e) {}
+if (target) $("room").value = target;
+if (location.search) scanned(location.href);
+
 draw();
 frame();
 </script>
